@@ -12,6 +12,8 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionMessageRecords, useEnsureSessionMessages, useSessionReducerPart } from '@/sync/sync-context';
 import { sessionEvents } from '@/lib/sessionEvents';
 import { Text } from '@/components/ui/text';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { ContentChangeReason } from '@/hooks/useChatAutoFollow';
 import type { ToolPopupContent } from '../types';
 
@@ -49,6 +51,7 @@ import { ApplyPatchFileButtons } from './ApplyPatchFileButtons';
 import { openApplyPatchFileInEditor } from './applyPatchEditorAction';
 import { TaskToolSummary } from './TaskToolSummary';
 import { ToolExpandedContent } from './ToolExpandedContent';
+import { getToolOutput } from './toolOutput';
 import { useDeferredExpandedContent } from './useDeferredExpandedContent';
 import { AnimatedToolPath } from './ToolPartChrome';
 import {
@@ -159,6 +162,7 @@ const ToolPartContent: React.FC<ToolPartProps> = ({
     onShowPopup,
     animateTailText = true,
 }) => {
+    const [shellOpen, setShellOpen] = React.useState(false);
     const sessionId = useSessionUIStore((store) => store.currentSessionId);
     const deferredBody = (part.state as { deferredBody?: unknown } | undefined)?.deferredBody === true;
     const hydratedPart = useSessionReducerPart(sessionId, part.id, isExpanded && deferredBody);
@@ -183,6 +187,10 @@ const ToolPartContent: React.FC<ToolPartProps> = ({
     );
 
     const normalizedPartTool = normalizeToolName(part.tool);
+    const shellCommand = normalizedPartTool === 'bash' && typeof input?.command === 'string' ? input.command : '';
+    const shellOutput = shellOpen && isExpanded && shellCommand && state
+        ? (state.status === 'error' ? state.error : getToolOutput('bash', stateWithData.output, metadata?.output, state.status))
+        : undefined;
     const isTaskTool = normalizedPartTool === 'task';
 
     const status = state?.status as string | undefined;
@@ -738,7 +746,30 @@ const ToolPartContent: React.FC<ToolPartProps> = ({
                 ) : null}
             </div>
 
-            {}
+            {isExpanded && shellCommand ? (
+                <Dialog open={shellOpen} onOpenChange={setShellOpen}>
+                    <DialogTrigger asChild>
+                        <Button type="button" variant="outline" size="xs" className="ml-5" aria-label="Open shell command">
+                            Open
+                        </Button>
+                    </DialogTrigger>
+                    <DialogContent className="max-w-5xl">
+                        <DialogTitle>Shell command</DialogTitle>
+                        <div className="min-h-0 space-y-3 overflow-auto" data-no-drawer-swipe="true">
+                            <pre className="whitespace-pre-wrap break-words typography-code">{shellCommand}</pre>
+                            {shellOutput ? (
+                                <pre className="whitespace-pre-wrap break-words border-t border-border pt-3 typography-code">
+                                    <AnsiText text={shellOutput} />
+                                </pre>
+                            ) : (
+                                <p className="typography-meta text-muted-foreground">
+                                    {state?.status === 'running' ? 'Running. No output yet.' : 'No output produced.'}
+                                </p>
+                            )}
+                        </div>
+                    </DialogContent>
+                </Dialog>
+            ) : null}
             {hasExtensionRender && isExpanded ? (
                 <ExtensionRenderBlock
                     call={toolRender?.call}
