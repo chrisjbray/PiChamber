@@ -105,6 +105,26 @@ describe('ToolPart extension rendering', () => {
     expect(markup).toContain('Running step 2/5');
   });
 
+  test('offers Open on an expanded shell command before output arrives', () => {
+    const part: ToolPartType = {
+      id: 'part-bash-live',
+      type: 'tool',
+      tool: 'bash',
+      callID: 'call-bash-live',
+      state: {
+        status: 'running',
+        input: { command: 'printf hello' },
+        render: { call: ['$ printf …'], result: ['Running...'] },
+      },
+    };
+    const render = (isExpanded: boolean) => renderToStaticMarkup(
+      <ToolPart part={part} isExpanded={isExpanded} onToggle={() => {}} isMobile={false} />,
+    );
+
+    expect(render(true)).toContain('aria-label="Open shell command"');
+    expect(render(false)).not.toContain('aria-label="Open shell command"');
+  });
+
   test('does not render extension block for generic tools without render lines', () => {
     const part: ToolPartType = {
       id: 'part-generic-1',
