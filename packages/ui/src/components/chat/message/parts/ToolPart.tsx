@@ -18,6 +18,8 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionReducerPart } from '@/sync/sync-context';
 import { Icon } from '@/components/icon/Icon';
 import { Text } from '@/components/ui/text';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { MinDurationShineText } from './MinDurationShineText';
 import { ToolExpandedContent } from './ToolExpandedContent';
 import { ToolDuration, ToolErrorBoundary, ToolPath } from './ToolPartChrome';
@@ -87,7 +89,8 @@ const ToolRow: React.FC<ToolPartProps & { toolName: string }> = ({ part, toolNam
     // A settled call with a long body holds only a summary until it is opened.
     const fullPart = useSessionReducerPart(sessionId, part.id, isExpanded && part.state?.deferredBody === true) as ToolPartType | null;
     const shown = fullPart ?? part;
-    const { status, render } = shown.state ?? {};
+    const { status, render, output, error } = shown.state ?? {};
+    const command = isExpanded && toolName === 'bash' ? getToolInput(shown).command : null;
     const isRunning = status === 'running';
     const isError = status === 'error';
     const extensionLines = [...(render?.call ?? []), ...(render?.resultExpanded?.length ? render.resultExpanded : render?.result ?? [])];
@@ -139,6 +142,25 @@ const ToolRow: React.FC<ToolPartProps & { toolName: string }> = ({ part, toolNam
                 <ToolDuration part={shown} />
             </div>
 
+            {typeof command === 'string' && command ? (
+                <Dialog>
+                    <DialogTrigger asChild>
+                        <Button type="button" variant="outline" size="xs" className="ml-5" aria-label="Open shell command">Open</Button>
+                    </DialogTrigger>
+                    <DialogContent className="max-w-5xl">
+                        <DialogTitle>Shell command</DialogTitle>
+                        <div className="min-h-0 space-y-3 overflow-auto" data-no-drawer-swipe="true">
+                            <pre className="whitespace-pre-wrap break-words typography-code">{command}</pre>
+                            {typeof output === 'string' && output ? (
+                                <pre className="whitespace-pre-wrap break-words border-t border-border pt-3 typography-code"><AnsiText text={output} /></pre>
+                            ) : !error ? (
+                                <p className="typography-meta text-muted-foreground">{isRunning ? 'Running. No output yet.' : 'No output produced.'}</p>
+                            ) : null}
+                            {error ? <pre className="whitespace-pre-wrap break-words typography-code"><AnsiText text={error} /></pre> : null}
+                        </div>
+                    </DialogContent>
+                </Dialog>
+            ) : null}
             {isExpanded && drawnByExtension ? <ExtensionLines lines={extensionLines} /> : null}
             {isExpanded && showBody ? (
                 <div className="relative ml-2 border-l border-[var(--tools-border)] pl-3" style={{ overflowAnchor: 'none' }} data-chat-tool-indent="true">

@@ -72,6 +72,8 @@ Rules:
 - Rows never open by themselves, and stay as the person left them.
 - Closed rows mount no input or output. Long settled output is left out of the
   transcript (`state.deferredBody`) and read from the session when opened.
+- Expanded agent shell rows offer **Open** for the full command and available
+  ANSI output in a dialog. User-entered shell rows do not use it.
 - Running shell output shows the last 16 lines as plain text and follows new
   output until the person scrolls up. Settled output loses its terminal codes and
   is highlighted once.

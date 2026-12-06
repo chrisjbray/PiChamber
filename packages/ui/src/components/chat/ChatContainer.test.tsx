@@ -83,8 +83,8 @@ describe('a finished turn', () => {
 const json = '{"issues":[{"identifier":"OPE-1","name":"Example"}]}';
 
 test.each<[string, string, Fields, closed: string, open: string | null]>([
-  ['a command: its output as a terminal leaves it', 'bash', { input: { command: 'ls' }, output: '\x1b[32mGet 10%\r\x1b[2KGet 90%\x1b[0m' }, 'Shell commandls1.0s', 'lsGet 90%'],
-  ['a failed command', 'bash', { input: { command: 'ls' }, output: 'x', state: 'error', error: 'exit 1' }, 'Shell commandls1.0s', 'lsxError:exit 1'],
+  ['a command: its output as a terminal leaves it', 'bash', { input: { command: 'ls' }, output: '\x1b[32mGet 10%\r\x1b[2KGet 90%\x1b[0m' }, 'Shell commandls1.0s', 'OpenlsGet 90%'],
+  ['a failed command', 'bash', { input: { command: 'ls' }, output: 'x', state: 'error', error: 'exit 1' }, 'Shell commandls1.0s', 'OpenlsxError:exit 1'],
   ['a read opens the file instead', 'read', { input: { path: '/repo/src/a.ts' }, output: 'text' }, 'Read filesrc/a.ts1.0s', null],
   ['an ordinary read of a skill file', 'read', { input: { path: '/repo/SKILL.md' } }, 'Read fileSKILL.md1.0s', null],
   ['a search', 'grep', { input: { pattern: 'foo' }, output: 'a.ts:1: foo' }, 'Search filesfoo1.0s', 'Pattern: fooa.ts:1: foo'],
@@ -109,6 +109,17 @@ test.each<[string, string, Fields, closed: string, open: string | null]>([
   await page.click(row);
   await settle(250);
   expect(rows()).toBe(closed);
+});
+
+test('an expanded shell row opens its command and ANSI output, even when an extension draws the row', async () => {
+  await open(turn([tool('bash', {
+    input: { command: 'printf hello' }, output: '\x1b[32mhello\x1b[0m', render: { call: ['$ printf …'] },
+  }), says('Done')]));
+  await page.click(activity());
+  expect(page.has('Open shell command')).toBe(false);
+  await page.click(page.select('[data-turn-activity-rail=true] [role=button]')[0]!);
+  await page.click('Open shell command');
+  expect(wholePage.select('[role=dialog] pre').map((element) => element.textContent)).toEqual(['printf hello', 'hello']);
 });
 
 test('JSON can be read as a summary, a tree, or the text itself', async () => {
