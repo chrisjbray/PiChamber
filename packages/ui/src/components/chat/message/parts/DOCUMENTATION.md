@@ -25,6 +25,7 @@ Use this doc when you ask an agent to change tool/header/description behavior.
 - `ToolPart.tsx`
   - Orchestrates expandable tool rows (bash/edit/write/question/task + fallback).
   - Owns row lifecycle, task/session projection, header composition, timer state, editor navigation, and Git refresh side effects.
+  - Expanded agent shell rows offer **Open** for the command and available output in a larger dialog, including while the command runs.
   - Keeps the entrypoint below the monolith threshold; expanded body rendering lives in `ToolExpandedContent.tsx`.
 
 - `ToolExpandedContent.tsx`
