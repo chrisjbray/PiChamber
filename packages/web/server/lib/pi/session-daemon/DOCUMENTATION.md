@@ -111,6 +111,12 @@ Use existing canonical absolute directories under the approved `root`, with no s
 
 Stop the server and daemon before changing the mapping; do not edit the mapping or move or replace its directories while a writer is running. This setting does not migrate existing sessions, affect the standalone `pi` CLI, or change the native JSONL headers. A session stays in its project's store when reopened or branched. Projects without entries keep Pi's default layout. Linked worktrees cannot have overrides, and a sandbox configured for an overridden project is unavailable rather than using the default store.
 
+### Durable workspace provisioning
+
+Authenticated `POST /api/pi/workspaces` accepts `{ directory, transcriptDirectory, label }` and returns `{ directory, projectId, sessionId }`. Both paths must exactly match a mapping loaded at server **and** daemon startup; it cannot change sandbox settings or write to an unmapped session store. It registers or reuses the canonical project under the UI settings write lock, without changing the current selection. If session creation fails after project registration, the project remains reusable on retry. An existing sandboxed project is refused, not converted.
+
+The private `sessions.ensureGeneral` command checks the directory's persisted and resident session rows under the provisioning lock. A manually created `general` is a conflict. The daemon reserves `managed-general_<id>.jsonl` for the provisioned session and verifies its native header when reusing it, independently of its display name. Provisioning uses Pi's `SessionManager` to initialize and name the empty transcript before atomically publishing it. It does not start the agent runtime, run extension startup hooks, or send a message. Ordinary creates stay ephemeral until the first conversation message. Clients can refresh their project list and open the provisioned session using the regular session APIs.
+
 ## Session engines
 
 The daemon accepts an `engines` array of engine factories (`(host) => engine | Promise<engine>`, validated synchronously as `INVALID_ENGINES` when not an array of functions). `engines/index.js` is the single registration point and ships empty, so with no engines every routing branch is guarded by "registry has engines" or "an engine owns this session" and the zero-engine path runs exactly the Pi-only code: same responses, events, and frames.

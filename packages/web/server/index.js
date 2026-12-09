@@ -350,6 +350,7 @@ export async function startWebUiServer(options = {}) {
     sandboxManager: piSandboxManager,
     trustAsk: piTrustAsk,
     uiSettingsStore,
+    transcriptDirectories,
     onSessionDeleted: async (sessionId) => {
       if (await pluginService.forgetSession(sessionId)) pluginDaemonSync.changed();
     },

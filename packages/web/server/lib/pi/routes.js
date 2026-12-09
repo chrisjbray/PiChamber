@@ -48,6 +48,7 @@ import {
 
 const UNAVAILABLE_CODES = new Set([
   'DAEMON_UNAVAILABLE',
+  'WORKSPACE_MAPPING_NOT_LOADED',
   'SANDBOX_UNAVAILABLE',
   'DAEMON_AUTH_FAILED',
   'DAEMON_REQUEST_FAILED',
@@ -95,6 +96,7 @@ const writeDaemonError = (res, error) => {
       : code === 'SESSION_IN_USE' || code === 'OPERATION_PAYLOAD_MISMATCH' || code === 'STALE_STREAM_EPOCH'
         || code === ENGINE_UNSUPPORTED_OPERATION || code === 'CONTROL_UNAVAILABLE' || code === 'COMMAND_UNAVAILABLE'
         || code === 'PACKAGE_ALREADY_INSTALLED' || code === 'PACKAGE_PINNED'
+        || code === 'WORKSPACE_PROJECT_CONFLICT' || code === 'GENERAL_SESSION_CONFLICT' || code === 'DIRECTORY_SANDBOXED'
         ? 409
         : code === 'OPERATION_EXPIRED'
           ? 410
@@ -1401,6 +1403,7 @@ export const registerPiRuntimeRoutes = (app, {
   sessionFoldersStore = createPiSessionFoldersStore(),
   sessionShelfStore = createPiSessionShelfStore({ archiveStore }),
   uiSettingsStore = createPiUiSettingsStore(),
+  transcriptDirectories = [],
   snippetsStore = createPiSnippetsStore(),
   listCustomThemes = listPiCustomThemes,
   updateChecker = checkForUpdates,
@@ -1533,6 +1536,33 @@ export const registerPiRuntimeRoutes = (app, {
       res.json(saved);
     } catch {
       res.status(400).json({ error: 'Invalid UI settings' });
+    }
+  });
+
+  app.post('/api/pi/workspaces', async (req, res) => {
+    const { directory, transcriptDirectory, label } = req.body ?? {};
+    if (typeof directory !== 'string' || typeof transcriptDirectory !== 'string'
+      || typeof label !== 'string' || !label.trim() || label.length > 128) {
+      res.status(400).json({ error: { code: 'INVALID_ARGUMENT' } });
+      return;
+    }
+    // Only paths explicitly approved in the startup snapshot can be provisioned.
+    if (!transcriptDirectories.some(([cwd, target]) => cwd === directory && target === transcriptDirectory)) {
+      res.status(503).json({ error: { code: 'WORKSPACE_MAPPING_NOT_LOADED' } });
+      return;
+    }
+    try {
+      const projectId = await uiSettingsStore.ensureProject(directory, label.trim());
+      await sandboxManager?.reconcile();
+      if (sandboxManager?.sandboxFor(directory)) {
+        res.status(409).json({ error: { code: 'DIRECTORY_SANDBOXED' } });
+        return;
+      }
+      const result = await mainDaemon().request('sessions.ensureGeneral', { cwd: directory, transcriptDirectory });
+      if (typeof result?.sessionId !== 'string' || !result.sessionId) throw protocolMismatch();
+      res.json({ directory, projectId, sessionId: result.sessionId });
+    } catch (error) {
+      writeDaemonError(res, error);
     }
   });
 

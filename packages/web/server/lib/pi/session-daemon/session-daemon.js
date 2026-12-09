@@ -1888,6 +1888,52 @@ export function createSessionDaemon({
     return pending;
   };
 
+  // Provisioning is separate from normal (ephemeral) session creation. It
+  // writes only a Pi header and title, without starting an agent runtime.
+  const ensureGeneralSession = async ({ cwd, transcriptDirectory } = {}) => {
+    if (typeof cwd !== 'string' || typeof transcriptDirectory !== 'string'
+      || transcriptStore.configuredCwd(cwd) !== cwd
+      || await transcriptStore.directoryFor(cwd) !== transcriptDirectory) {
+      throw new SessionDaemonProtocolError('WORKSPACE_MAPPING_NOT_LOADED', 'The workspace mapping is not loaded.');
+    }
+    refuseSandboxedRuntime(cwd);
+    return withCrossProcessLock(join(transcriptDirectory, '.managed-general.lock'), async () => {
+      const prefix = 'managed-general_';
+      const names = (await readdir(transcriptDirectory)).filter((name) => name.startsWith(prefix) && name.endsWith('.jsonl'));
+      const conflict = () => new SessionDaemonProtocolError('GENERAL_SESSION_CONFLICT', 'Resolve the conflicting general session first.');
+      if (names.length > 1) throw conflict();
+      let sessionId;
+      if (names.length === 1) {
+        const { id, cwd: sessionCwd } = await readPiSessionJsonlHeader(join(transcriptDirectory, names[0]));
+        if (sessionCwd !== cwd || names[0] !== `${prefix}${id}.jsonl`) throw conflict();
+        sessionId = id;
+      }
+      const rows = await listSessionItemsUnshared(cwd);
+      if (rows.some(({ session }) => session.title === 'general' && session.id !== sessionId)) throw conflict();
+      if (sessionId) {
+        if (!rows.some(({ session }) => session.id === sessionId)) throw conflict();
+        return { sessionId };
+      }
+
+      // The SDK initializes an explicit zero-byte file immediately, unlike
+      // SessionManager.create(). Keep that scratch file out of the catalog;
+      // publish only the complete file, on the same filesystem, without replacing anything.
+      const scratch = join(transcriptDirectory, `.managed-general-${randomUUID()}.tmp`);
+      await writeFile(scratch, '', { flag: 'wx', mode: 0o600 });
+      try {
+        const manager = SessionManager.open(scratch, transcriptDirectory, cwd);
+        manager.appendSessionInfo('general');
+        sessionId = manager.getSessionId();
+        await link(scratch, join(transcriptDirectory, `${prefix}${sessionId}.jsonl`));
+      } finally {
+        await rm(scratch, { force: true });
+      }
+      knownDirectories.add(cwd);
+      publish('session.updated', { title: 'general' }, sessionId, cwd);
+      return { sessionId };
+    });
+  };
+
   const renameSession = async (payload) => {
     if (!payload || typeof payload !== 'object' || typeof payload.sessionId !== 'string' || payload.sessionId.length === 0
       || typeof payload.title !== 'string' || payload.title.trim().length === 0 || payload.title.length > 256) {
@@ -5799,6 +5845,11 @@ export function createSessionDaemon({
         // identity explicitly since it was created inside this dispatch.
         touchIdleDisposal(activeRuntime.session?.sessionId);
         writeDetailResponse(socket, message.requestId, forkedDetail);
+        return;
+      }
+      case 'sessions.ensureGeneral': {
+        const result = await ensureGeneralSession(message.payload);
+        writeFrame(socket, { protocolVersion: PROTOCOL_VERSION, kind: 'response', requestId: message.requestId, result });
         return;
       }
       case 'sessions.create': {
