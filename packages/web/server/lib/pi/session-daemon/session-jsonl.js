@@ -185,47 +185,50 @@ export async function readPiSessionJsonlHeader(filePath) {
  * something other than Pi; callers that route by transcript choose among
  * them (see the project sandbox manager).
  */
-export async function findPiSessionJsonlsById({ sessionId, agentDir, resolvePath = resolve, limit = Infinity }) {
+export async function findPiSessionJsonlsById({ sessionId, agentDir, resolvePath = resolve, limit = Infinity, transcriptStore }) {
   if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof agentDir !== 'string') {
     return [];
   }
   const sessionsRoot = join(resolvePath(agentDir), 'sessions');
-  let dirEntries;
-  try {
-    dirEntries = await readdir(sessionsRoot, { withFileTypes: true });
-  } catch {
-    return [];
-  }
   const matches = [];
-  for (const dirEntry of dirEntries) {
-    if (!dirEntry.isDirectory()) continue;
-    const dirPath = join(sessionsRoot, dirEntry.name);
+  const scanDirectory = async (dirPath, expectedCwd) => {
     let files;
     try {
       files = await readdir(dirPath, { withFileTypes: true });
     } catch {
-      continue;
+      return;
     }
     for (const file of files) {
-      if (file.isDirectory()) continue;
+      if (expectedCwd ? !file.isFile() : file.isDirectory()) continue;
       if (!matchesPiSessionJsonlName(file.name, sessionId)) continue;
       const fullPath = join(dirPath, file.name);
       try {
         const header = await readPiSessionJsonlHeader(fullPath);
-        if (header.id === sessionId) {
-          matches.push({ id: sessionId, path: fullPath, cwd: header.cwd });
-          if (matches.length >= limit) return matches;
+        const configuredCwd = transcriptStore?.configuredCwd(header.cwd);
+        if (header.id === sessionId && configuredCwd === expectedCwd) {
+          matches.push({ id: sessionId, path: fullPath, cwd: expectedCwd ?? header.cwd });
+          if (matches.length >= limit) return;
         }
       } catch {
         continue;
       }
     }
+  };
+  for (const [cwd] of transcriptStore?.entries ?? []) {
+    const directory = await transcriptStore.directoryFor(cwd).catch(() => undefined);
+    if (directory) await scanDirectory(directory, cwd);
+    if (matches.length >= limit) return matches;
+  }
+  const dirEntries = await readdir(sessionsRoot, { withFileTypes: true }).catch(() => []);
+  for (const dirEntry of dirEntries) {
+    if (dirEntry.isDirectory()) await scanDirectory(join(sessionsRoot, dirEntry.name));
+    if (matches.length >= limit) break;
   }
   return matches;
 }
 
-export async function findPiSessionJsonlById({ sessionId, agentDir, resolvePath = resolve }) {
-  const [found] = await findPiSessionJsonlsById({ sessionId, agentDir, resolvePath, limit: 1 });
+export async function findPiSessionJsonlById(options) {
+  const [found] = await findPiSessionJsonlsById({ ...options, limit: 1 });
   return found ?? null;
 }
 
@@ -445,18 +448,21 @@ export async function listPiSessionJsonlDirectory({
   platform = process.platform,
   resolvePath = resolve,
   cache = defaultListCache,
+  transcriptStore,
 } = {}) {
+  const expectedCwd = transcriptStore?.configuredCwd(cwd);
   let sessionDirectory;
   let entries;
   try {
-    sessionDirectory = getPiSessionDirectory({ cwd, agentDir, platform, resolvePath });
-    await mkdir(sessionDirectory, { recursive: true, mode: 0o700 });
+    sessionDirectory = await transcriptStore?.directoryFor(cwd) ?? getPiSessionDirectory({ cwd, agentDir, platform, resolvePath });
+    if (!expectedCwd) await mkdir(sessionDirectory, { recursive: true, mode: 0o700 });
     entries = await readdir(sessionDirectory, { withFileTypes: true });
   } catch {
     throw unreadable();
   }
 
   const files = entries.filter((entry) => entry.name.endsWith('.jsonl') && !entry.isDirectory());
+  if (expectedCwd && files.some((entry) => !entry.isFile())) throw unreadable();
   const livePaths = new Set(files.map((entry) => join(sessionDirectory, entry.name)));
   for (const cachedPath of cache.entries.keys()) {
     if (dirname(cachedPath) === sessionDirectory && !livePaths.has(cachedPath)) cache.entries.delete(cachedPath);
@@ -471,6 +477,11 @@ export async function listPiSessionJsonlDirectory({
       throw unreadable();
     }
     const fields = await readPiSessionJsonlListFieldsCached(filePath, fileStat, cache);
+    if (transcriptStore?.configuredCwd(fields.header.cwd) !== expectedCwd) {
+      if (expectedCwd) throw unreadable();
+      // Two cwd spellings can encode to the same default directory.
+      return undefined;
+    }
     const name = fields.name;
     const headerTime = typeof fields.header.timestamp === 'string'
       ? Date.parse(fields.header.timestamp)
@@ -487,8 +498,7 @@ export async function listPiSessionJsonlDirectory({
       ...(fields.firstMessage ? { firstMessage: fields.firstMessage } : {}),
     };
   });
-  sessions.sort((left, right) => right.modified.getTime() - left.modified.getTime());
-  return sessions;
+  return sessions.filter(Boolean).sort((left, right) => right.modified.getTime() - left.modified.getTime());
 }
 
 export const getPiSessionDirectory = ({
@@ -501,12 +511,13 @@ export const getPiSessionDirectory = ({
   return join(resolvePath(agentDir), 'sessions', encodePiSessionCwd(resolvePath(normalizedCwd)));
 };
 
-export async function validatePiSessionJsonlDirectory({ cwd, agentDir }) {
+export async function validatePiSessionJsonlDirectory({ cwd, agentDir, transcriptStore }) {
+  const expectedCwd = transcriptStore?.configuredCwd(cwd);
   let sessionDirectory;
   let entries;
   try {
-    sessionDirectory = getPiSessionDirectory({ cwd, agentDir });
-    await mkdir(sessionDirectory, { recursive: true, mode: 0o700 });
+    sessionDirectory = await transcriptStore?.directoryFor(cwd) ?? getPiSessionDirectory({ cwd, agentDir });
+    if (!expectedCwd) await mkdir(sessionDirectory, { recursive: true, mode: 0o700 });
     entries = await readdir(sessionDirectory, { withFileTypes: true });
   } catch {
     throw unreadable();
@@ -514,6 +525,8 @@ export async function validatePiSessionJsonlDirectory({ cwd, agentDir }) {
 
   for (const entry of entries) {
     if (!entry.name.endsWith('.jsonl') || entry.isDirectory()) continue;
-    await readPiSessionJsonlHeader(join(sessionDirectory, entry.name));
+    if (expectedCwd && !entry.isFile()) throw unreadable();
+    const header = await readPiSessionJsonlHeader(join(sessionDirectory, entry.name));
+    if (expectedCwd && transcriptStore.configuredCwd(header.cwd) !== expectedCwd) throw unreadable();
   }
 }
