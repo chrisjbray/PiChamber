@@ -371,5 +371,31 @@ export const createPiUiSettingsStore = ({
     });
   };
 
-  return { file, runtimeFile, read, write, setProjectSandbox, setSandboxDefaults };
+  // An atomic append/reuse, not a read followed by a full client projects PUT.
+  const ensureProject = (directory, label) => runMutation(async () => {
+    const current = await readLocked();
+    const projects = Array.isArray(current.projects) ? current.projects : [];
+    const id = `path_${Buffer.from(directory).toString('base64url')}`;
+    const matches = [];
+    for (const project of projects) {
+      if (typeof project?.path !== 'string') continue;
+      if (project.path === directory || await fs.realpath(expandHome(project.path)).catch(() => null) === directory) {
+        matches.push(project);
+      }
+    }
+    const existing = matches[0];
+    if (matches.length > 1 || (existing && (typeof existing.id !== 'string' || !existing.id))
+      || projects.some((project) => project !== existing && project?.id === (existing?.id ?? id))) {
+      throw Object.assign(new Error('Conflicting project registration.'), { code: 'WORKSPACE_PROJECT_CONFLICT' });
+    }
+    if (existing) return existing.id;
+    const now = Date.now();
+    await writeRecord(runtimeFile, {
+      ...selectFields(current, LOCAL_FIELDS),
+      projects: [...projects, { id, path: directory, label, addedAt: now, lastOpenedAt: now }],
+    }, fs);
+    return id;
+  });
+
+  return { file, runtimeFile, read, write, setProjectSandbox, setSandboxDefaults, ensureProject };
 };
