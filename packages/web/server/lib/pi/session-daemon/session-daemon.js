@@ -50,6 +50,7 @@ import {
   validatePiSessionJsonlDirectory,
 } from './session-jsonl.js';
 import { createResidentLeases } from './session-lease.js';
+import { createTranscriptDirectoryResolver } from './transcript-directories.js';
 import { createSessionLifecycle } from './session-lifecycle.js';
 import { createSessionModel } from './session-model.js';
 import { createSessionResidency } from './session-residency.js';
@@ -118,9 +119,12 @@ export function createSessionDaemon({
   createRuntime: startRuntime = createPiSessionRuntime,
   createServices: startServices = createAgentSessionServices,
   createTrustStore,
+  transcriptDirectories = [],
+  transcriptStore = createTranscriptDirectoryResolver(transcriptDirectories),
   listSessions = createListStored(),
-  renamePersistedSession = ({ sessionFile, title, cwd: directory }) => {
-    SessionManager.open(sessionFile, getPiSessionDirectory({ cwd: directory, agentDir }), directory).appendSessionInfo(title);
+  renamePersistedSession = async ({ sessionFile, title, cwd: directory }) => {
+    const sessionDir = await transcriptStore.directoryFor(directory) ?? getPiSessionDirectory({ cwd: directory, agentDir });
+    SessionManager.open(sessionFile, sessionDir, directory).appendSessionInfo(title);
   },
   modelConfigStore = createPiModelConfigStore({ file: join(agentDir, 'models.json') }),
   isTrustAskDirectory = createTrustAskReader({ dataDir: resolvePiChamberDataDir() }),
@@ -140,6 +144,7 @@ export function createSessionDaemon({
     cwd,
     agentDir,
     isSandboxed: isSandboxedDirectory,
+    configuredCwd: transcriptStore.configuredCwd,
     isTrustAsk: isTrustAskDirectory,
     ...(createTrustStore ? { createTrustStore } : {}),
   });
@@ -222,12 +227,15 @@ export function createSessionDaemon({
 
   // Sessions in memory.
   const createServices = readOnlyAuth ? withReadOnlyAuth(startServices) : startServices;
-  const createRuntime = (options, hooks) => startRuntime(options, {
-    createServices,
-    pluginExtensionFactories: pluginHost.extensionFactories,
-    createExtensionBindings: extensions.buildExtensionBindings,
-    ...hooks,
-  });
+  const createRuntime = async (options, hooks) => {
+    const sessionDirectory = await transcriptStore.directoryFor(options.cwd);
+    return startRuntime(sessionDirectory ? { ...options, sessionDirectory } : options, {
+      createServices,
+      pluginExtensionFactories: pluginHost.extensionFactories,
+      createExtensionBindings: extensions.buildExtensionBindings,
+      ...hooks,
+    });
+  };
   const findStored = (...query) => catalog.find(...query);
   const settleControls = (sessionId) => input.settleControls(sessionId);
   const residency = createSessionResidency({
@@ -263,7 +271,7 @@ export function createSessionDaemon({
 
   // Sessions as clients see and use them.
   const catalog = createSessionCatalog({
-    agentDir, directories, residency, activity, pendingInput, getSequence: () => stream.sequence, listStored: listSessions,
+    agentDir, directories, residency, activity, pendingInput, getSequence: () => stream.sequence, listStored: listSessions, transcriptStore,
   });
   const transcript = createSessionTranscript({ activity, tools, toolRenderer, messageRenderer });
   const detail = createSessionDetail({
@@ -290,7 +298,7 @@ export function createSessionDaemon({
     residency, refresh, activity, stream, extensions, model, titles, userBash, sendOperationTtlMs,
   });
   const lifecycle = createSessionLifecycle({
-    agentDir, directories, leases, residency, refresh, createRuntime, findStored, model, titles, detail, aliases, extensions, pendingInput, settleControls,
+    agentDir, transcriptStore, directories, leases, residency, refresh, createRuntime, findStored, model, titles, detail, aliases, extensions, pendingInput, settleControls,
   });
   const tree = createSessionTree({ residency, detail, aliases });
   const onSessionEvent = createPiSessionEvents({ stream, activity, residency, refresh, extensions, tools, toolRenderer, aliases, titles });
@@ -497,7 +505,7 @@ export function createSessionDaemon({
     async start() {
       if (started) return;
       stopping = false;
-      await validatePiSessionJsonlDirectory({ cwd, agentDir });
+      await validatePiSessionJsonlDirectory({ cwd, agentDir, transcriptStore });
       engineRegistry = await createSessionEngineRegistry({
         factories: engines,
         host: {

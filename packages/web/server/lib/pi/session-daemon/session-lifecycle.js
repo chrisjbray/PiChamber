@@ -30,6 +30,7 @@ const validateCreation = ({ cwd, title, model, thinking, parentId, draft, draftS
 
 export const createSessionLifecycle = ({
   agentDir,
+  transcriptStore,
   directories,
   leases,
   residency,
@@ -113,7 +114,7 @@ export const createSessionLifecycle = ({
     const isDraft = payload.draft === true;
     await refresh.applyPending();
     const cwd = await directories.resolveDirectory(payload.cwd);
-    await validatePiSessionJsonlDirectory({ cwd, agentDir });
+    await validatePiSessionJsonlDirectory({ cwd, agentDir, transcriptStore });
     const parent = payload.parentId === undefined ? undefined : await findStored(payload.parentId, cwd);
     if (payload.draftSessionId) {
       const adopted = await adoptDraft({ ...payload, title }, cwd, parent);

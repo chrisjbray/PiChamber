@@ -107,6 +107,7 @@ if (!endpoint || !credentialFile || !stateFile || !cwd || !profileKey || !server
       cwd,
       agentDir,
       leaseAgentDir: argument('lease-agent-dir'),
+      transcriptDirectories: JSON.parse(argument('transcript-directories') ?? '[]'),
       leaseScope: argument('lease-scope'),
       readOnlyAuth: process.argv.includes('--read-only-auth'),
       engines: sessionEngineFactories,

@@ -88,7 +88,7 @@ export const createSessionTitles = ({
       return;
     }
     const stored = await findStored(sessionId, directory);
-    renameStored({ sessionFile: stored.path, title, cwd: stored.directory });
+    await renameStored({ sessionFile: stored.path, title, cwd: stored.directory });
     publishTitle(sessionId, title, stored.directory);
   };
 

@@ -71,10 +71,12 @@ const fakeLauncher = (probeResult = { available: true, version: '0.82.0', capabi
  * Real settings, folders, routes, pool, and sandbox manager over fake daemons.
  * Project A (proj-a) has a worktree; project B (proj-b) has none.
  */
-const setup = async ({ probe, main: mainAnswers, box: boxAnswers, startError, onStart, idleStopMs = 60_000, beforeReconcile, supervisorOptions } = {}) => {
+const setup = async ({ probe, main: mainAnswers, box: boxAnswers, startError, onStart, idleStopMs = 60_000, beforeReconcile, supervisorOptions, overrideTranscripts = false } = {}) => {
   const root = await mkdtemp(join(tmpdir(), 'pichamber-routes-sandbox-'));
   afterTest(() => rm(root, { recursive: true, force: true }));
   const [dataDir, agentDir, a, b] = ['data', 'agent', 'code/a', 'code/b'].map((path) => join(root, path));
+  const transcriptDirectory = join(root, 'transcripts');
+  if (overrideTranscripts) await mkdir(transcriptDirectory);
   const worktrees = join(dataDir, 'worktree', GIT_ID);
   const worktree = join(worktrees, 'feature');
   for (const folder of [join(a, '.git'), join(b, '.git'), worktree, agentDir]) await mkdir(folder, { recursive: true });
@@ -96,6 +98,7 @@ const setup = async ({ probe, main: mainAnswers, box: boxAnswers, startError, on
     launcher,
     dataDir,
     agentDir,
+    ...(overrideTranscripts ? { transcriptDirectories: [[a, transcriptDirectory]] } : {}),
     trustAsk,
     idleStopMs,
     getServerPort: () => 3000,
@@ -167,6 +170,26 @@ const setup = async ({ probe, main: mainAnswers, box: boxAnswers, startError, on
 };
 
 describe('a sandboxed project', () => {
+  it('routes an ID-only override transcript but refuses to open it when the project is sandboxed', async () => {
+    const ctx = await setup({ overrideTranscripts: true });
+    const id = 's-override';
+    await writeFile(join(ctx.root, 'transcripts', `2026-01-01_${id}.jsonl`), `${JSON.stringify({
+      type: 'session', id, cwd: ctx.a, timestamp: '2026-01-01T00:00:00.000Z',
+    })}\n`);
+    await ctx.sandbox({}, 'proj-b');
+    expect(await ctx.manager.directoryForSession(id)).toBe(ctx.a);
+    await ctx.call('PUT', '/ui-settings', { projects: [{ id: 'proj-a', path: ctx.a, transcriptDirectory: ctx.b }, { id: 'proj-b', path: ctx.b }] });
+    expect(await ctx.manager.directoryForSession(id)).toBe(ctx.a);
+
+    const reason = 'SANDBOX_TRANSCRIPT_OVERRIDE_UNSUPPORTED';
+    expect((await ctx.sandbox()).body.project.availability).toEqual({ state: 'unavailable', reason });
+    const opened = await ctx.call('GET', `/sessions/${id}`);
+    expect(opened.status).toBe(503);
+    expect(opened.body).toEqual({ error: { code: 'SANDBOX_UNAVAILABLE', reason } });
+    expect(ctx.main.commands()).not.toContain('sessions.readPersisted');
+    expect(ctx.launched).toEqual([]);
+  });
+
   it('changes nothing while no project is sandboxed', async () => {
     const ctx = await setup();
     expect((await ctx.open()).body.session).toEqual(session('s1', ctx.a));

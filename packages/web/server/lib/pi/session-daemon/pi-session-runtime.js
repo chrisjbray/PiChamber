@@ -53,7 +53,7 @@ if (process.argv[1]?.endsWith('daemon-process.js')) {
  * tells the daemon a session's id before Pi starts it, and
  * `createExtensionBindings(session)` binds its extensions.
  */
-export async function createPiSessionRuntime({ cwd, agentDir = getAgentDir(), sessionFile }, hooks = {}) {
+export async function createPiSessionRuntime({ cwd, agentDir = getAgentDir(), sessionFile, sessionDirectory = getPiSessionDirectory({ cwd, agentDir }) }, hooks = {}) {
   const { beforeSession, createServices = createAgentSessionServices, pluginExtensionFactories, createExtensionBindings } = hooks;
   const createRuntime = async ({ cwd: runtimeCwd, agentDir: runtimeAgentDir, sessionManager, sessionStartEvent }) => {
     beforeSession?.(sessionManager);
@@ -70,7 +70,6 @@ export async function createPiSessionRuntime({ cwd, agentDir = getAgentDir(), se
     return { ...created, services, diagnostics: services.diagnostics };
   };
 
-  const sessionDirectory = getPiSessionDirectory({ cwd, agentDir });
   return createAgentSessionRuntime(createRuntime, {
     cwd,
     agentDir,

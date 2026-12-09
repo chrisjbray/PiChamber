@@ -131,17 +131,26 @@ const readFirst = async (generator) => {
  * `<id>.jsonl`) and header both hold `sessionId`. Files that cannot be read
  * are passed over.
  */
-async function* searchTranscripts({ sessionId, agentDir }) {
+async function* searchTranscripts({ sessionId, agentDir, transcriptStore }) {
   if (typeof sessionId !== 'string' || sessionId.length === 0) return;
   const sessionsRoot = join(resolve(agentDir), 'sessions');
   const readFolder = (folder) => readdir(folder, { withFileTypes: true }).catch(() => []);
+  const folders = [];
+  for (const [cwd] of transcriptStore?.entries ?? []) {
+    const directory = await transcriptStore.directoryFor(cwd).catch(() => undefined);
+    if (directory) folders.push({ directory, cwd });
+  }
   for (const folder of await readFolder(sessionsRoot)) {
-    if (!folder.isDirectory()) continue;
-    for (const file of await readFolder(join(sessionsRoot, folder.name))) {
-      if (file.isDirectory() || !(file.name === `${sessionId}.jsonl` || file.name.endsWith(`_${sessionId}.jsonl`))) continue;
-      const path = join(sessionsRoot, folder.name, file.name);
+    if (folder.isDirectory()) folders.push({ directory: join(sessionsRoot, folder.name) });
+  }
+  for (const { directory, cwd } of folders) {
+    for (const file of await readFolder(directory)) {
+      if ((cwd ? !file.isFile() : file.isDirectory()) || !(file.name === `${sessionId}.jsonl` || file.name.endsWith(`_${sessionId}.jsonl`))) continue;
+      const path = join(directory, file.name);
       const header = await readPiSessionJsonlHeader(path).catch(() => null);
-      if (header?.id === sessionId) yield { id: sessionId, path, cwd: header.cwd };
+      if (header?.id !== sessionId) continue;
+      const configured = transcriptStore?.configuredCwd(header.cwd);
+      if (configured === cwd) yield { id: sessionId, path, cwd: cwd ?? header.cwd };
     }
   }
 }
@@ -157,15 +166,15 @@ export const findPiSessionJsonlsById = (query) => Array.fromAsync(searchTranscri
 export const findPiSessionJsonlById = async (query) => (await readFirst(searchTranscripts(query))).value ?? null;
 
 /** The transcripts in a folder's session directory, which is created when missing. */
-const openSessionDirectory = async ({ cwd, agentDir }) => {
-  const directory = getPiSessionDirectory({ cwd, agentDir });
+const openSessionDirectory = async ({ cwd, agentDir, transcriptStore }) => {
+  const override = await transcriptStore?.directoryFor(cwd);
+  const directory = override ?? getPiSessionDirectory({ cwd, agentDir });
   try {
-    await mkdir(directory, { recursive: true, mode: 0o700 });
+    if (!override) await mkdir(directory, { recursive: true, mode: 0o700 });
     const entries = await readdir(directory, { withFileTypes: true });
-    return {
-      directory,
-      files: entries.filter((entry) => entry.name.endsWith('.jsonl') && !entry.isDirectory()).map(({ name }) => join(directory, name)),
-    };
+    const files = entries.filter((entry) => entry.name.endsWith('.jsonl') && !entry.isDirectory());
+    if (override && files.some((entry) => !entry.isFile())) throw unreadable();
+    return { directory, files: files.map(({ name }) => join(directory, name)) };
   } catch {
     throw unreadable();
   }
@@ -173,7 +182,11 @@ const openSessionDirectory = async ({ cwd, agentDir }) => {
 
 /** Pi skips transcripts it cannot read; the daemon reports the first one instead. */
 export async function validatePiSessionJsonlDirectory(target) {
-  for (const filePath of (await openSessionDirectory(target)).files) await readPiSessionJsonlHeader(filePath);
+  const owner = target.transcriptStore?.configuredCwd(target.cwd);
+  for (const filePath of (await openSessionDirectory(target)).files) {
+    const header = await readPiSessionJsonlHeader(filePath);
+    if (owner && target.transcriptStore.configuredCwd(header.cwd) !== owner) throw unreadable();
+  }
 }
 
 // Listing: header, first user prompt and latest name of each transcript.
@@ -299,8 +312,8 @@ const readListRow = async (filePath, cache) => {
 };
 
 /** The sessions of a folder, most recent first. One that cannot be read fails the whole list. */
-export async function listPiSessionJsonlDirectory({ cwd, agentDir, cache }) {
-  const { directory, files } = await openSessionDirectory({ cwd, agentDir });
+export async function listPiSessionJsonlDirectory({ cwd, agentDir, cache, transcriptStore }) {
+  const { directory, files } = await openSessionDirectory({ cwd, agentDir, transcriptStore });
   const present = new Set(files);
   for (const path of cache.entries.keys()) if (dirname(path) === directory && !present.has(path)) cache.entries.delete(path);
   const sessions = [];
@@ -308,5 +321,12 @@ export async function listPiSessionJsonlDirectory({ cwd, agentDir, cache }) {
   await Promise.all(Array.from({ length: LIST_FILE_CONCURRENCY }, async () => {
     for (const [index, filePath] of queue) sessions[index] = await readListRow(filePath, cache);
   }));
-  return sessions.sort((left, right) => right.modified - left.modified);
+  const owner = transcriptStore?.configuredCwd(cwd);
+  const selected = sessions.filter((row) => {
+    if (transcriptStore?.configuredCwd(row.cwd) === owner) return true;
+    if (owner) throw unreadable();
+    // Two cwd spellings can encode to the same default directory.
+    return false;
+  });
+  return selected.sort((left, right) => right.modified - left.modified);
 }

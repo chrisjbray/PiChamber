@@ -45,9 +45,12 @@ export const createSessionCatalog = ({
   pendingInput,
   getSequence,
   listStored,
+  transcriptStore,
 }) => {
+  const list = (cwd) => listStored({ cwd, agentDir, ...(transcriptStore?.entries.length ? { transcriptStore } : {}) });
+
   /** A folder's stored session. */
-  const findIn = async (sessionId, directory) => (await listStored({ cwd: directory, agentDir })).find(({ id }) => id === sessionId)?.path;
+  const findIn = async (sessionId, directory) => (await list(directory)).find(({ id }) => id === sessionId)?.path;
 
   /** Every stored file whose header names this session, wherever it is and whatever it is called. */
   async function* filesWithHeader(sessionId) {
@@ -58,22 +61,28 @@ export const createSessionCatalog = ({
         if (!name.endsWith('.jsonl')) continue;
         const path = join(root, folder.name, name);
         const header = await readPiSessionJsonlHeader(path).catch(() => undefined);
-        if (header?.id === sessionId && header.cwd) yield { path, cwd: header.cwd };
+        if (header?.id === sessionId && header.cwd && !transcriptStore?.configuredCwd(header.cwd)) yield { path, cwd: header.cwd };
       }
     }
   }
 
   /** Where the session may be, the cheapest and most certain places first. */
-  async function* candidates(sessionId, requested) {
+  async function* candidates(sessionId, requested, onError) {
     const inFolder = async (directory) => {
-      const path = await findIn(sessionId, directory).catch(() => undefined);
+      const path = await findIn(sessionId, directory).catch((error) => {
+        if (transcriptStore?.configuredCwd(directory)) {
+          if (directory === requested) throw error;
+          onError(error);
+        }
+        return undefined;
+      });
       return path ? [{ path, directory }] : [];
     };
     if (requested) yield* await inFolder(requested);
     // Pi puts the id in the file name, which is enough for a link without a folder.
-    const named = await findPiSessionJsonlById({ sessionId, agentDir }).catch(() => undefined);
+    const named = await findPiSessionJsonlById({ sessionId, agentDir, transcriptStore }).catch(() => undefined);
     if (named?.cwd) yield named;
-    for (const directory of new Set([directories.active, ...directories.known])) {
+    for (const directory of new Set([directories.active, ...directories.known, ...(transcriptStore?.entries ?? []).map(([cwd]) => cwd)])) {
       if (directory !== requested) yield* await inFolder(directory);
     }
     yield* filesWithHeader(sessionId);
@@ -93,7 +102,7 @@ export const createSessionCatalog = ({
     // take INVALID_SESSION for a deleted session.
     let failure;
     const checked = new Set();
-    for await (const { path, directory, cwd } of candidates(sessionId, requested)) {
+    for await (const { path, directory, cwd } of candidates(sessionId, requested, (error) => { failure ??= error; })) {
       if (checked.has(path)) continue;
       checked.add(path);
       try {
@@ -137,7 +146,7 @@ export const createSessionCatalog = ({
     && !session.messages?.some(({ role }) => role !== 'custom');
 
   const listFolder = async (directory) => {
-    const stored = await listStored({ cwd: directory, agentDir });
+    const stored = await list(directory);
     const idByPath = new Map(stored.map(({ path, id }) => [path, id]));
     const readable = stored.filter(({ corrupted }) => !corrupted);
     const storedIds = new Set(readable.map(({ id }) => id));

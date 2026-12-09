@@ -36,6 +36,7 @@ export const createSessionDirectories = ({
   cwd,
   agentDir,
   isSandboxed,
+  configuredCwd = () => undefined,
   isTrustAsk,
   createTrustStore = () => new ProjectTrustStore(agentDir),
 }) => {
@@ -68,7 +69,8 @@ export const createSessionDirectories = ({
   /** The folder a request names, from now on a known one. */
   const resolveDirectory = async (requested) => {
     if (!isNamed(requested)) return defaultDirectory();
-    const directory = await validateDirectory(requested);
+    const path = await validateDirectory(requested);
+    const directory = configuredCwd(path) ?? path;
     known.add(directory);
     try {
       trustOf(directory);

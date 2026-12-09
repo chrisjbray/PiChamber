@@ -13,7 +13,7 @@ const TRANSCRIPT_PATH_LIMIT = 4096;
  * and `drainingProjects()` those a daemon that is being replaced can still
  * write for.
  */
-export const createSessionLocations = ({ resolveAgentDir, projects, drainingProjects }) => {
+export const createSessionLocations = ({ resolveAgentDir, projects, drainingProjects, transcriptStore }) => {
   /** The Pi session folders of some projects and their worktrees, each with its project folder. */
   const sessionFoldersOf = async (roots) => {
     const agentDir = await resolveAgentDir();
@@ -37,10 +37,10 @@ export const createSessionLocations = ({ resolveAgentDir, projects, drainingProj
     const remembered = transcriptPaths.get(sessionId);
     if (remembered) {
       const header = await readPiSessionJsonlHeader(remembered).catch(() => null);
-      if (header?.id === sessionId) return { path: remembered, cwd: header.cwd };
+      if (header?.id === sessionId && !transcriptStore?.configuredCwd(header.cwd)) return { path: remembered, cwd: header.cwd };
       transcriptPaths.delete(sessionId);
     }
-    const matches = await findPiSessionJsonlsById({ sessionId, agentDir: await resolveAgentDir() });
+    const matches = await findPiSessionJsonlsById({ sessionId, agentDir: await resolveAgentDir(), transcriptStore });
     let [found] = matches;
     if (matches.length > 1) {
       // Session ids are unique, so a second transcript with this id is a
@@ -50,7 +50,7 @@ export const createSessionLocations = ({ resolveAgentDir, projects, drainingProj
       found = matches.find((match) => !writable.has(dirname(match.path))) ?? found;
     }
     if (!found) return null;
-    transcriptPaths.set(sessionId, found.path);
+    if (!transcriptStore?.configuredCwd(found.cwd)) transcriptPaths.set(sessionId, found.path);
     if (transcriptPaths.size > TRANSCRIPT_PATH_LIMIT) transcriptPaths.delete(transcriptPaths.keys().next().value);
     return found;
   };

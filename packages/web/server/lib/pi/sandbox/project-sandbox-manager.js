@@ -11,6 +11,7 @@ import { readProjectSandbox, readSandboxDefaults } from './project-sandbox-setti
 import { createSandboxLaunch } from './sandbox-launch.js';
 import { createSandboxedFoldersStore } from './sandboxed-folders.js';
 import { createSessionDrains } from './session-drains.js';
+import { createTranscriptDirectoryResolver } from '../session-daemon/transcript-directories.js';
 import { createSessionLocations } from './session-locations.js';
 import { createTrustResets } from './trust-resets.js';
 import { createWorktreeIdStore } from './worktree-ids.js';
@@ -45,7 +46,9 @@ const requestDirectory = (payload) => {
 };
 
 /** Why a plan (project-plans.js) may not start a sandbox at all, or null. */
-const planBlocker = ({ invalid, isIdUnverified, isSessionFolderShared }) => {
+const OVERRIDE_BLOCKER = 'SANDBOX_TRANSCRIPT_OVERRIDE_UNSUPPORTED';
+const planBlocker = ({ invalid, isIdUnverified, isSessionFolderShared, rejectsTranscriptOverride }) => {
+  if (rejectsTranscriptOverride) return OVERRIDE_BLOCKER;
   if (invalid) return 'INVALID_SANDBOX_SETTING';
   if (isIdUnverified) return 'SANDBOX_WORKTREE_IDS_UNREADABLE';
   return isSessionFolderShared ? 'SANDBOX_SESSION_FOLDER_SHARED' : null;
@@ -72,6 +75,7 @@ export const createProjectSandboxManager = ({
   // The real Pi agent folder, or an (async) function returning it, so the
   // Pi SDK loads only once a project is sandboxed.
   agentDir,
+  transcriptDirectories = [],
   getServerPort,
   hasConnectedDevices = () => false,
   // Extra supervisor options (port, version), read at each launch so the
@@ -114,11 +118,15 @@ export const createProjectSandboxManager = ({
   const folderRecord = createSandboxedFoldersStore({ dataDir });
   const launcherState = createLauncherState(launcher);
   const trustResets = createTrustResets({ trustAsk, getMainDaemon, log });
+  const transcriptStore = createTranscriptDirectoryResolver(transcriptDirectories);
+  const transcriptPaths = transcriptDirectories.map(([, directory]) => directory);
   const launch = createSandboxLaunch({
+    transcriptDirectories: transcriptPaths,
     getMainDaemon, sandboxedFolders, launcher, dataDir, resolveAgentDir, getServerPort, hasConnectedDevices, supervisorOptions, log, ...launchOptions,
   });
   const { directoryForSession, isSessionWithin } = createSessionLocations({
     resolveAgentDir,
+    transcriptStore,
     projects: () => [...projects.values()].map((entry) => entry.plan),
     drainingProjects: () => drains.projects(),
   });
@@ -303,6 +311,7 @@ export const createProjectSandboxManager = ({
       // notification watcher fan out to it, and never start one.
       isLive: () => Boolean(entry.launched),
       async request(command, payload) {
+        if (entry.plan.rejectsTranscriptOverride) throw sandboxUnavailable(OVERRIDE_BLOCKER);
         // A worktree of this project outside its granted folder: lists and
         // transcripts are read by the main daemon, and nothing runs there.
         const directory = requestDirectory(payload);
@@ -390,7 +399,7 @@ export const createProjectSandboxManager = ({
     // who withdrew a limit this host has: running turns finish, then the
     // next command fails closed.
     const { launched } = entry;
-    if (launched && (launched.plan.settingKey !== plan.settingKey || plan.isSessionFolderShared
+    if (launched && (launched.plan.settingKey !== plan.settingKey || plan.isSessionFolderShared || plan.rejectsTranscriptOverride
       || launcherState.unavailableReason === 'SANDBOX_LIMITS_NOT_ACCEPTED')) await retire(entry);
   };
 
@@ -422,6 +431,11 @@ export const createProjectSandboxManager = ({
       },
       log,
     });
+    for (const plan of plans.values()) {
+      plan.rejectsTranscriptOverride = transcriptDirectories.some(([cwd, directory]) => plan.directories.some((root) => (
+        isPathInside(root, cwd) || isPathInside(root, directory) || isPathInside(directory, root)
+      )));
+    }
     // Written before anything is registered or drained: a project that left
     // the sandbox is the main daemon's again, and the main daemon must
     // already refuse every folder about to be sandboxed, or a request on
@@ -516,7 +530,7 @@ export const createProjectSandboxManager = ({
     const owner = daemonPool.forDirectory(directory);
     const plan = [...projects.values()].find((entry) => entry.runtime === owner)?.plan;
     if (!plan || plan.invalid || plan.setting.extraFolders.length === 0) return [];
-    const protectedDirs = { dataDir, agentDir: await resolveAgentDir() };
+    const protectedDirs = { dataDir, agentDir: await resolveAgentDir(), transcriptDirectories: transcriptPaths };
     const folders = await Promise.all(plan.setting.extraFolders.map(async ({ path, access }) => {
       const real = await realpath(path).catch(() => null);
       return real && ![path, real].some((folder) => isProtectedFolder(folder, protectedDirs)) ? [{ path: real, access }] : [];

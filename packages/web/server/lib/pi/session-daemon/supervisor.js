@@ -121,6 +121,7 @@ export const createPiSessionDaemonSupervisor = ({
   leaseAgentDir,
   leaseScope,
   runtimeName,
+  transcriptDirectories = [],
   readProcessIdentity = readProcessIdentityFor(platform),
   readStart = readProcessStart,
   // Runs after every successful health probe, before the request it precedes,
@@ -130,6 +131,11 @@ export const createPiSessionDaemonSupervisor = ({
 } = {}) => {
   const paths = resolvePiSessionDaemonPaths({ env, dataDir, platform, profile, runtimeName, isLaunched: Boolean(launch) });
   if (!isLocalSessionDaemonEndpoint(paths.endpoint, platform)) throw new PiSessionDaemonUnavailableError('INVALID_DAEMON_ENDPOINT');
+  // A detached daemon must not be reused with a different storage map.
+  const storageMap = !launch && transcriptDirectories.length ? JSON.stringify(transcriptDirectories) : undefined;
+  const buildId = storageMap
+    ? `${profile.buildId}:transcripts:${createHash('sha256').update(storageMap).digest('hex')}`
+    : profile.buildId;
   const launcher = createLauncherRecord({ file: paths.launcherFile, profileKey: paths.profileKey, readProcessIdentity });
   let startPromise = null;
   let intentionallyStopped = false;
@@ -242,7 +248,7 @@ export const createPiSessionDaemonSupervisor = ({
   // reuses the daemon of an earlier server instance. Claiming a daemon
   // rewrites its state, so this is asked of the state from before.
   const isCurrentBuild = ({ state }) => state.entrypoint === DAEMON_ENTRYPOINT
-    && state.buildId === profile.buildId
+    && state.buildId === buildId
     && (!profile.development || state.serverInstanceId === paths.serverInstanceId);
 
   // Stopping.
@@ -384,7 +390,8 @@ export const createPiSessionDaemonSupervisor = ({
       'server-pid': processLike.pid,
       'daemon-id': randomUUID(),
       runtime: profile.runtime,
-      'build-id': profile.buildId,
+      'build-id': buildId,
+      'transcript-directories': storageMap,
       'agent-dir': paths.agentDir,
       'lease-agent-dir': leaseAgentDir,
       'lease-scope': leaseScope,

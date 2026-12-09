@@ -31,6 +31,7 @@ export const createSandboxLaunch = ({
   hasConnectedDevices,
   supervisorOptions,
   readRoots,
+  transcriptDirectories,
   createSupervisor = createSandboxedPiSessionDaemonSupervisor,
   createIntake = createOpenUrlIntake,
   log,
@@ -121,6 +122,7 @@ export const createSandboxLaunch = ({
           serverPort: getServerPort(),
           readRoots,
           extraFolders: setting.extraFolders,
+          transcriptDirectories,
           allowHosts: [...providerHosts, ...setting.allowHosts],
           allowLocalPorts: setting.allowLocalPorts,
         });

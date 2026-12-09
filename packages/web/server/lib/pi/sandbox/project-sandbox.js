@@ -38,8 +38,8 @@ const spellings = (path) => [...new Set([resolve(path), realpathOr(path)])];
  * folder, by name or through a symlink. They hold credentials, other
  * projects' state and code the server runs.
  */
-export const isProtectedFolder = (path, { dataDir, agentDir }) => {
-  const protectedDirs = [dataDir, agentDir].flatMap(spellings);
+export const isProtectedFolder = (path, { dataDir, agentDir, transcriptDirectories = [] }) => {
+  const protectedDirs = [dataDir, agentDir, ...transcriptDirectories].flatMap(spellings);
   return spellings(path).some((spelling) => protectedDirs.some((dir) => overlaps(spelling, dir)));
 };
 
@@ -112,6 +112,7 @@ export const prepareProjectSandbox = async ({
   serverPort,
   readRoots = resolveDaemonReadRoots(),
   extraFolders = [],
+  transcriptDirectories = [],
   allowHosts = [],
   allowLocalPorts = [],
 }) => {
@@ -131,7 +132,7 @@ export const prepareProjectSandbox = async ({
   // projects' state and code the server runs. Nothing granted may reach
   // them, by name or through a symlink: a grant follows links, and the
   // agent can replace a folder inside its project with one.
-  if (extraFolders.some((extra) => isProtectedFolder(extra.path, { dataDir, agentDir }))) {
+  if (extraFolders.some((extra) => isProtectedFolder(extra.path, { dataDir, agentDir, transcriptDirectories }))) {
     throw new SandboxLaunchError('SANDBOX_GRANT_REFUSED');
   }
   const protectedDirs = [...new Set([dataDir, agentDir].flatMap(spellings))];
@@ -145,6 +146,10 @@ export const prepareProjectSandbox = async ({
       throw new SandboxLaunchError('SANDBOX_GRANT_REFUSED');
     }
   }
+
+  if (transcriptDirectories.length && [projectRoot, ...worktreeDirs, ...readRoots].some((path) => (
+    spellings(path).some((spelling) => transcriptDirectories.some((directory) => overlaps(spelling, directory)))
+  ))) throw new SandboxLaunchError('SANDBOX_GRANT_REFUSED');
 
   const projectKey = sandboxProjectKey(projectRoot);
   const sandboxRoot = join(dataDir, 'pi', 'sandbox', projectKey);
