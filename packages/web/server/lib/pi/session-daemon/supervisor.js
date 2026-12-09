@@ -302,6 +302,7 @@ export const createPiSessionDaemonSupervisor = ({
   leaseAgentDir,
   leaseScope,
   runtimeName,
+  transcriptDirectories = [],
   readProcessIdentity = readProcessIdentityFor(platform),
   // Runs after every successful health probe, before the request it precedes.
   // `request` talks to that verified daemon directly. Errors are swallowed:
@@ -309,6 +310,11 @@ export const createPiSessionDaemonSupervisor = ({
   onDaemonReady,
 } = {}) => {
   const resolvedPaths = resolvePiSessionDaemonPaths({ env, dataDir, platform, profile, port, runtime, version, runtimeName });
+  // A detached daemon must not be reused with a different storage map.
+  if (!launch && transcriptDirectories.length) {
+    const hash = createHash('sha256').update(JSON.stringify(transcriptDirectories)).digest('hex');
+    resolvedPaths.buildId += `:transcripts:${hash}`;
+  }
   // A daemon started through a launcher runs untrusted code (the agent's
   // shell commands, project extensions) with read-write access to its own
   // profile folder, so its state sidecar, credential and anything else there
@@ -776,6 +782,7 @@ export const createPiSessionDaemonSupervisor = ({
         // A daemon started without a launcher is the main daemon: it must
         // stay out of the folders sandbox daemons own.
         ...(launch ? [] : ['--sandboxed-folders-file', join(paths.piDataDir, 'sandboxed-folders.json')]),
+        ...(!launch && transcriptDirectories.length ? ['--transcript-directories', JSON.stringify(transcriptDirectories)] : []),
         // A sandbox daemon may only read the real auth.json; Pi's default
         // store locks it beside the real file (read-only-auth.js).
         ...(launch ? ['--read-only-auth'] : []),

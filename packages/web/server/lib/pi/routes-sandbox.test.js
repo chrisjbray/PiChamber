@@ -128,12 +128,14 @@ const PI_RUNNING = [
   ['GET', '/api/pi/extensions/config?directory=DIR'],
 ];
 
-const buildSandboxRoutes = async ({ probe, mainAnswers = {}, sandboxAnswers = {}, startError, onStart, idleStopMs = 60_000, agentFiles = {}, beforeReconcile, supervisorOptions } = {}) => {
+const buildSandboxRoutes = async ({ probe, mainAnswers = {}, sandboxAnswers = {}, startError, onStart, idleStopMs = 60_000, agentFiles = {}, beforeReconcile, supervisorOptions, overrideTranscripts = false } = {}) => {
   const root = await mkdtemp(join(tmpdir(), 'pichamber-routes-sandbox-'));
   const dataDir = join(root, 'data');
   const agentDir = join(root, 'agent');
   const projectA = join(root, 'code', 'a');
   const projectB = join(root, 'code', 'b');
+  const transcriptDirectory = join(root, 'transcripts');
+  if (overrideTranscripts) await mkdir(transcriptDirectory);
   const gitId = 'f'.repeat(40);
   const worktree = join(dataDir, 'worktree', gitId, 'feature');
   await Promise.all([
@@ -160,6 +162,7 @@ const buildSandboxRoutes = async ({ probe, mainAnswers = {}, sandboxAnswers = {}
     launcher,
     dataDir,
     agentDir,
+    ...(overrideTranscripts ? { transcriptDirectories: [[projectA, transcriptDirectory]] } : {}),
     getServerPort: () => 3000,
     readRoots: ['/opt/node'],
     now: () => clock,
@@ -248,6 +251,31 @@ describe('Pi routes for sandboxed projects', () => {
     expect(ctx.main.commands()).toEqual(['sessions.open']);
     expect(ctx.launched).toEqual([]);
     expect(ctx.launcher.probes).toBe(0);
+  });
+
+  it('routes an ID-only override transcript to its project and rejects sandbox use without a persisted fallback', async () => {
+    const ctx = await setup({ overrideTranscripts: true });
+    const directory = join(ctx.root, 'transcripts');
+    const sessionId = 's-override';
+    await writeFile(join(directory, `2026-01-01_${sessionId}.jsonl`), `${JSON.stringify({
+      type: 'session', id: sessionId, cwd: ctx.projectA, timestamp: '2026-01-01T00:00:00.000Z',
+    })}\n`);
+    await ctx.sandboxOn('proj-b');
+    expect(await ctx.manager.directoryForSession(sessionId)).toBe(ctx.projectA);
+
+    const saved = await ctx.call('/api/pi/ui-settings', {
+      method: 'PUT', body: { projects: [{ id: 'proj-a', path: ctx.projectA, transcriptDirectory: ctx.projectB }, { id: 'proj-b', path: ctx.projectB }] },
+    });
+    expect(saved.ok).toBe(true);
+    expect(await ctx.manager.directoryForSession(sessionId)).toBe(ctx.projectA);
+
+    const sandboxed = await ctx.sandboxOn();
+    expect((await sandboxed.json()).project.availability).toEqual({ state: 'unavailable', reason: 'SANDBOX_TRANSCRIPT_OVERRIDE_UNSUPPORTED' });
+    const opened = await ctx.call(`/api/pi/sessions/${sessionId}`);
+    expect(opened.status).toBe(503);
+    expect(await opened.json()).toEqual({ error: { code: 'SANDBOX_UNAVAILABLE', reason: 'SANDBOX_TRANSCRIPT_OVERRIDE_UNSUPPORTED' } });
+    expect(ctx.main.commands()).not.toContain('sessions.readPersisted');
+    expect(ctx.launched).toEqual([]);
   });
 
   it('starts a sandboxed project\'s own daemon on first use and routes the project and its worktrees there', async () => {

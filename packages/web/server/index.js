@@ -32,6 +32,7 @@ import { detectLinuxDistribution } from './lib/server/linux-distribution.js';
 import { createPiNotificationWatcher } from './lib/notifications/pi-notification-watcher.js';
 import { registerWorkspaceIntegrations } from './lib/workspace/host.js';
 import { createPiSessionDaemonSupervisor } from './lib/pi/session-daemon/supervisor.js';
+import { readTranscriptDirectories } from './lib/pi/session-daemon/transcript-directories.js';
 import { createOpenUrlIntake } from './lib/open-url/intake.js';
 import { createNonoLauncher } from './lib/pi/sandbox/nono-launcher.js';
 import { createProjectSandboxManager } from './lib/pi/sandbox/project-sandbox-manager.js';
@@ -139,6 +140,11 @@ export async function startWebUiServer(options = {}) {
   // real process versions. Never probe an external Node binary here: under
   // Bun `process.version` emulates Node and must not mask an old Bun.
   defaultAssertCurrentRuntimeSupported();
+  const resolveAgentDir = async () => {
+    const configured = process.env.PICHAMBER_PI_AGENT_DIR?.trim();
+    return configured || (await import('@earendil-works/pi-coding-agent')).getAgentDir();
+  };
+  const transcriptDirectories = await readTranscriptDirectories(PICHAMBER_DATA_DIR, resolveAgentDir);
   warnIgnoredTunnelOptions(options);
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : DEFAULT_PORT;
   const host = typeof options.host === 'string' && options.host.trim() ? options.host.trim() : (process.env.PICHAMBER_HOST || '127.0.0.1');
@@ -327,11 +333,8 @@ export async function startWebUiServer(options = {}) {
       customProfileFile: path.join(PICHAMBER_DATA_DIR, 'pi', 'sandbox', 'nono-profile.custom.json'),
     }),
     dataDir: PICHAMBER_DATA_DIR,
-    agentDir: async () => {
-      const configured = typeof process.env.PICHAMBER_PI_AGENT_DIR === 'string' ? process.env.PICHAMBER_PI_AGENT_DIR.trim() : '';
-      if (configured) return configured;
-      return (await import('@earendil-works/pi-coding-agent')).getAgentDir();
-    },
+    agentDir: resolveAgentDir,
+    transcriptDirectories,
     getServerPort: boundPort,
     hasConnectedDevices: () => piRuntimeRoutes?.hasLiveEventStreams() ?? false,
     // The same port and version as the main daemon, so sandbox profile keys
@@ -416,6 +419,7 @@ export async function startWebUiServer(options = {}) {
     port: typeof resolvedPort === 'number' ? resolvedPort : port,
     version: PICHAMBER_VERSION,
     onDaemonReady: pluginDaemonSync.onDaemonReady,
+    transcriptDirectories,
   });
   if (typeof resolvedPort === 'number') {
     process.send?.({

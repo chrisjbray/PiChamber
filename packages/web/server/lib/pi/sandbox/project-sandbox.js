@@ -103,6 +103,7 @@ export const prepareProjectSandbox = async ({
   serverPort,
   readRoots = resolveDaemonReadRoots(),
   extraFolders = [],
+  transcriptDirectories = [],
   allowHosts = [],
   allowLocalPorts = [],
 }) => {
@@ -125,7 +126,7 @@ export const prepareProjectSandbox = async ({
   const protectedDirs = [...new Set([dataDir, agentDir].flatMap((path) => [resolve(path), realpathOr(path)]))];
   const spellings = (path) => [...new Set([resolve(path), realpathOr(path)])];
   for (const extra of extraFolders) {
-    if (spellings(extra.path).some((path) => protectedDirs.some((dir) => overlaps(path, dir)))) {
+    if (spellings(extra.path).some((path) => [...protectedDirs, ...transcriptDirectories].some((dir) => overlaps(path, dir)))) {
       throw new SandboxLaunchError('SANDBOX_GRANT_REFUSED');
     }
   }

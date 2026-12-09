@@ -8,6 +8,7 @@ import { createOpenUrlIntake } from '../../open-url/intake.js';
 import { encodePiSessionCwd, findPiSessionJsonlsById, getPiSessionDirectory, readPiSessionJsonlHeader } from '../session-daemon/session-jsonl.js';
 import { readSmallRegularFile } from '../../server/cross-process-lock.js';
 import { createSandboxedPiSessionDaemonSupervisor } from '../session-daemon/supervisor.js';
+import { createTranscriptDirectoryResolver } from '../session-daemon/transcript-directories.js';
 import { isAllowedSandboxHost } from './launcher.js';
 import { prepareProjectSandbox } from './project-sandbox.js';
 import { readProjectSandbox, readSandboxDefaults } from './project-sandbox-setting.js';
@@ -182,6 +183,7 @@ export const createProjectSandboxManager = ({
   // The real Pi agent folder, or an (async) function returning it, so the
   // Pi SDK loads only once a project is sandboxed.
   agentDir,
+  transcriptDirectories = [],
   getServerPort = () => null,
   hasConnectedDevices = () => false,
   // Extra supervisor options (port, version); a function is read at launch
@@ -230,6 +232,7 @@ export const createProjectSandboxManager = ({
   let stopped = false;
   let agentDirValue = null;
   let oauthRefreshing = null;
+  const transcriptStore = createTranscriptDirectoryResolver(transcriptDirectories);
   const resolveAgentDir = async () => {
     if (!agentDirValue) agentDirValue = resolve(typeof agentDir === 'function' ? await agentDir() : agentDir);
     return agentDirValue;
@@ -572,6 +575,7 @@ export const createProjectSandboxManager = ({
         serverPort: getServerPort(),
         ...(readRoots ? { readRoots } : {}),
         extraFolders: setting.extraFolders,
+        transcriptDirectories: transcriptDirectories.map(([, directory]) => directory),
         allowHosts: [...providerHosts, ...setting.allowHosts],
         allowLocalPorts: setting.allowLocalPorts,
       });
@@ -699,6 +703,7 @@ export const createProjectSandboxManager = ({
     // notification watcher fan out to it, and never start one.
     isLive: () => Boolean(entry.supervisor),
     request: async (command, payload) => {
+      if (entry.shared === 'SANDBOX_TRANSCRIPT_OVERRIDE_UNSUPPORTED') throw sandboxUnavailable(entry.shared);
       // A worktree of this project outside its granted folder: lists and
       // transcripts are read by the main daemon, and nothing runs there.
       const directory = requestDirectory(payload);
@@ -1023,6 +1028,13 @@ export const createProjectSandboxManager = ({
         plan.shared = 'SANDBOX_SESSION_FOLDER_SHARED';
       }
     }
+    for (const plan of plans.values()) {
+      if (transcriptDirectories.some(([cwd, directory]) => plan.directories.some((root) => (
+        isInside(root, cwd) || isInside(root, directory) || isInside(directory, root)
+      )))) {
+        plan.shared = 'SANDBOX_TRANSCRIPT_OVERRIDE_UNSUPPORTED';
+      }
+    }
     // Written before anything is registered or drained: a project that left
     // the sandbox is the main daemon's again, and the main daemon must
     // already refuse every folder about to be sandboxed, or a request on
@@ -1199,11 +1211,13 @@ export const createProjectSandboxManager = ({
     if (remembered) {
       try {
         const header = await readPiSessionJsonlHeader(remembered);
-        if (header.id === sessionId) return { id: sessionId, path: remembered, cwd: header.cwd };
+        if (header.id === sessionId && !transcriptStore.configuredCwd(header.cwd)) {
+          return { id: sessionId, path: remembered, cwd: header.cwd };
+        }
       } catch {}
       transcriptPaths.delete(sessionId);
     }
-    const matches = await findPiSessionJsonlsById({ sessionId, agentDir: agentDirectory });
+    const matches = await findPiSessionJsonlsById({ sessionId, agentDir: agentDirectory, transcriptStore });
     let found = matches[0] ?? null;
     if (matches.length > 1) {
       // Session ids are unique, so a second transcript with this id is a
@@ -1212,7 +1226,7 @@ export const createProjectSandboxManager = ({
       const writable = await sandboxWritableSessionDirs(agentDirectory);
       found = matches.find((match) => !writable.has(dirname(match.path))) ?? found;
     }
-    if (found) {
+    if (found && !transcriptStore.configuredCwd(found.cwd)) {
       transcriptPaths.set(sessionId, found.path);
       while (transcriptPaths.size > TRANSCRIPT_PATH_LIMIT) transcriptPaths.delete(transcriptPaths.keys().next().value);
     }

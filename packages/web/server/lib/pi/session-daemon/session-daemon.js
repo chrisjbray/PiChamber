@@ -74,6 +74,7 @@ import {
   validatePiSessionJsonlDirectory,
   validatePiSessionJsonlFile,
 } from './session-jsonl.js';
+import { createTranscriptDirectoryResolver } from './transcript-directories.js';
 import { resolvePiChamberDataDir } from '../../pichamber-data-dir.js';
 import { createTrustAskReader } from '../sandbox/trust-ask.js';
 import {
@@ -170,7 +171,7 @@ export function isLocalSessionDaemonEndpoint(endpoint, platform = process.platfo
 // Hooks let the daemon thread extension bindings into every Pi runtime
 // creation (initial, new/resume/fork replacement) without coupling this
 // factory to daemon socket state.
-export async function createPiSessionRuntime({ cwd, agentDir = getAgentDir(), sessionFile }, hooks) {
+export async function createPiSessionRuntime({ cwd, agentDir = getAgentDir(), sessionFile, sessionDir = getPiSessionDirectory({ cwd, agentDir }) }, hooks) {
   const createRuntime = async ({ cwd: runtimeCwd, agentDir: runtimeAgentDir, sessionManager, sessionStartEvent }) => {
     // Lets the daemon know a session's id before Pi starts it, so what its
     // extensions publish at `session_start` can already be attributed.
@@ -208,8 +209,8 @@ export async function createPiSessionRuntime({ cwd, agentDir = getAgentDir(), se
     cwd,
     agentDir,
     sessionManager: sessionFile
-      ? SessionManager.open(sessionFile, getPiSessionDirectory({ cwd, agentDir }), cwd)
-      : SessionManager.create(cwd, getPiSessionDirectory({ cwd, agentDir })),
+      ? SessionManager.open(sessionFile, sessionDir, cwd)
+      : SessionManager.create(cwd, sessionDir),
   });
 }
 
@@ -244,11 +245,14 @@ export function createSessionDaemon({
   resolveExtensionMode: resolveBindingExtensionMode = () => resolveExtensionMode({ dataDir: resolvePiChamberDataDir() }),
   // Pi's colours for extension surfaces in a given terminal palette (extension-palette.js).
   resolveExtensionPalette = createExtensionPaletteResolver(),
+  transcriptDirectories = [],
+  transcriptStore = createTranscriptDirectoryResolver(transcriptDirectories),
   sessionListCache = createPiSessionJsonlListCache(),
   listSessions = ({ cwd: sessionCwd, agentDir: sessionAgentDir = agentDir }) => listPiSessionJsonlDirectory({
     cwd: sessionCwd,
     agentDir: sessionAgentDir,
     cache: sessionListCache,
+    transcriptStore,
   }),
   createSettingsManager = ({ cwd: settingsCwd, agentDir: settingsAgentDir = agentDir, projectTrusted }) => SettingsManager.create(
     settingsCwd,
@@ -263,8 +267,9 @@ export function createSessionDaemon({
   // the main daemon is given the check: it never starts a runtime in one.
   isSandboxedDirectory = () => false,
   modelConfigStore = createPiModelConfigStore({ file: join(agentDir, 'models.json') }),
-  renamePersistedSession = ({ sessionFile, title, cwd: sessionCwd = cwd, agentDir: sessionAgentDir = agentDir }) => {
-    const manager = SessionManager.open(sessionFile, getPiSessionDirectory({ cwd: sessionCwd, agentDir: sessionAgentDir }), sessionCwd);
+  renamePersistedSession = async ({ sessionFile, title, cwd: sessionCwd = cwd, agentDir: sessionAgentDir = agentDir }) => {
+    const sessionDir = await transcriptStore.directoryFor(sessionCwd) ?? getPiSessionDirectory({ cwd: sessionCwd, agentDir: sessionAgentDir });
+    const manager = SessionManager.open(sessionFile, sessionDir, sessionCwd);
     manager.appendSessionInfo(title);
   },
   platform = process.platform,
@@ -665,7 +670,7 @@ export function createSessionDaemon({
       if (error instanceof SessionDaemonProtocolError) throw error;
       throw new SessionDaemonProtocolError('INVALID_ARGUMENT', 'The directory path does not exist or is inaccessible.');
     }
-    return normalized;
+    return transcriptStore.configuredCwd(normalized) ?? normalized;
   };
 
   const resolveDirectory = async (requested) => {
@@ -968,12 +973,15 @@ export function createSessionDaemon({
   // host factories keep their single-argument contract and ignore the hooks.
   const baseCreateRuntime = injectCreateRuntime
     ?? ((runtimeOptions, runtimeHooks) => createPiSessionRuntime(runtimeOptions, runtimeHooks));
-  const createRuntime = (runtimeOptions, extraHooks) => baseCreateRuntime(runtimeOptions, {
-    createExtensionBindings: buildExtensionBindings,
-    pluginExtensionFactories: pluginHost.extensionFactories,
-    ...(readOnlyAuth ? { createServices: injectCreateServices } : {}),
-    ...extraHooks,
-  });
+  const createRuntime = async (runtimeOptions, extraHooks) => {
+    const sessionDir = await transcriptStore.directoryFor(runtimeOptions.cwd);
+    return baseCreateRuntime(sessionDir ? { ...runtimeOptions, sessionDir } : runtimeOptions, {
+      createExtensionBindings: buildExtensionBindings,
+      pluginExtensionFactories: pluginHost.extensionFactories,
+      ...(readOnlyAuth ? { createServices: injectCreateServices } : {}),
+      ...extraHooks,
+    });
+  };
 
   const getSessionState = () => runtime
     ? { sessionId: runtime.session.sessionId, isStreaming: runtime.session.isStreaming }
@@ -1901,14 +1909,14 @@ export function createSessionDaemon({
       return;
     }
 
-    await validatePiSessionJsonlDirectory({ cwd: targetDir, agentDir });
+    await validatePiSessionJsonlDirectory({ cwd: targetDir, agentDir, transcriptStore });
     const sessions = await listSessions({ cwd: targetDir, agentDir });
     const target = Array.isArray(sessions) ? sessions.find((session) => session?.id === sessionId) : undefined;
     if (typeof target?.path !== 'string' || target.path.length === 0) {
       throw new SessionDaemonProtocolError('INVALID_SESSION', 'The Pi session does not exist.');
     }
     await validatePiSessionJsonlFile(target.path);
-    renamePersistedSession({ sessionFile: target.path, title, cwd: targetDir });
+    await renamePersistedSession({ sessionFile: target.path, title, cwd: targetDir });
     publish('session.updated', { title: redactAttachmentPaths(title) }, sessionId, targetDir);
   };
 
@@ -1932,6 +1940,7 @@ export function createSessionDaemon({
     if (activeDirectory) candidateDirs.add(activeDirectory);
     if (cwd) candidateDirs.add(cwd);
     for (const d of knownDirectories) candidateDirs.add(d);
+    for (const [directory] of transcriptStore.entries) candidateDirs.add(directory);
 
     // A transcript that holds this id but cannot be read is not a missing
     // session. The first such failure is reported in place of
@@ -1966,7 +1975,12 @@ export function createSessionDaemon({
           if (!(await validateTranscript(target.path))) return undefined;
           return { target, directory };
         }
-      } catch {
+      } catch (error) {
+        if (transcriptStore.configuredCwd(directory)) {
+          if (directory === requestedTargetDirectory) throw error;
+          // An unavailable configured store cannot prove the session is gone.
+          transcriptError ??= error;
+        }
         // Continue through the remaining authoritative lookup paths.
       }
       return undefined;
@@ -1985,7 +1999,7 @@ export function createSessionDaemon({
     // deep link without fully reading every transcript. A stale link can still
     // fall through to the bounded header scans below.
     try {
-      const named = await findPiSessionJsonlById({ sessionId, agentDir });
+      const named = await findPiSessionJsonlById({ sessionId, agentDir, transcriptStore });
       if (named?.path && named.cwd && await validateTranscript(named.path)) {
         // `resolveDirectory` records an existing folder as known; a removed
         // one is never added.
@@ -2016,7 +2030,8 @@ export function createSessionDaemon({
           if (failedTranscripts.has(fullPath)) continue;
           try {
             const header = await readPiSessionJsonlHeader(fullPath);
-            if (header.id === sessionId && header.cwd && await validateTranscript(fullPath)) {
+            if (header.id === sessionId && header.cwd && !transcriptStore.configuredCwd(header.cwd)
+              && await validateTranscript(fullPath)) {
               const validated = await resolve(header.cwd);
               return { target: { id: sessionId, path: fullPath }, directory: validated };
             }
@@ -2689,7 +2704,7 @@ export function createSessionDaemon({
       // retries runtime startup directly.
     }
     const targetCwd = await resolveDirectory(payload.cwd);
-    await validatePiSessionJsonlDirectory({ cwd: targetCwd, agentDir });
+    await validatePiSessionJsonlDirectory({ cwd: targetCwd, agentDir, transcriptStore });
     const parent = payload.parentId === undefined ? undefined : (await findPersistedSession(payload.parentId, targetCwd)).target;
     if (payload.draftSessionId !== undefined) {
       const adopted = await adoptDraftSession(payload, targetCwd, parent);
@@ -6052,7 +6067,7 @@ export function createSessionDaemon({
     async start() {
       if (started) return;
       stopping = false;
-      await validatePiSessionJsonlDirectory({ cwd, agentDir });
+      await validatePiSessionJsonlDirectory({ cwd, agentDir, transcriptStore });
       runtimeRegistry = createSessionRuntimeRegistry({
         onSessionEvent: ({ cwd: eventCwd, sessionId: eventSessionId }, event) => publishSessionEvent(eventSessionId, event, eventCwd),
       });

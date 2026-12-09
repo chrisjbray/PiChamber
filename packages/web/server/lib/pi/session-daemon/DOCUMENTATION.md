@@ -92,6 +92,25 @@ This module is the Pi-owned session-daemon foundation. A detached local daemon p
 - The web server creates its supervisor after HTTP listen so the profile key uses the bound port, then warms it without awaiting Pi provider/model initialization. A first request arriving during that warmup shares the supervisor's `startPromise`. The bound profile key travels back over the `pichamber:ready` IPC message and into the CLI instance file; `pichamber logs` uses that key to include the matching private daemon log, while `--json` and `--quiet` serve output still carries only the port.
 - The daemon owns the runtime after clients disconnect. Disconnecting the web-server client cannot stop active Pi work.
 
+## Operator transcript directories
+
+For a **new, unsandboxed project**, an operator can put this optional file at `transcript-directories.json` in PiChamber's data directory (`PICHAMBER_DATA_DIR`, default `~/.config/pichamber`). The keys under `projects` are the existing project paths, not new IDs. Register the project with the same absolute path as usual.
+
+```json
+{
+  "root": "/srv/conductor/users/example",
+  "projects": {
+    "/srv/conductor/users/example/agents/ops/workspace": {
+      "transcriptDirectory": "/srv/conductor/users/example/agents/ops/state/sessions"
+    }
+  }
+}
+```
+
+Use existing canonical absolute directories under the approved `root`, with no symlink components. The daemon account needs read, write, and search access to the transcript directory. Use a dedicated directory that does not overlap a mapped workspace, another override, the Pi agent directory, or PiChamber's data directory. Keep the file operator-managed; PiChamber reads it at server startup and does not read this setting from the workspace or generic client settings. An invalid file stops startup. An unavailable override reports a transcript error rather than falling back to default storage.
+
+Stop the server and daemon before changing the mapping; do not edit the mapping or move or replace its directories while a writer is running. This setting does not migrate existing sessions, affect the standalone `pi` CLI, or change the native JSONL headers. A session stays in its project's store when reopened or branched. Projects without entries keep Pi's default layout. Linked worktrees cannot have overrides, and a sandbox configured for an overridden project is unavailable rather than using the default store.
+
 ## Session engines
 
 The daemon accepts an `engines` array of engine factories (`(host) => engine | Promise<engine>`, validated synchronously as `INVALID_ENGINES` when not an array of functions). `engines/index.js` is the single registration point and ships empty, so with no engines every routing branch is guarded by "registry has engines" or "an engine owns this session" and the zero-engine path runs exactly the Pi-only code: same responses, events, and frames.
