@@ -139,6 +139,7 @@ if (!endpoint || !credentialFile || !stateFile || !cwd || !profileKey || !server
       endpoint,
       credential,
       cwd,
+      transcriptDirectories: JSON.parse(argument('--transcript-directories') ?? '[]'),
       ...(agentDir ? { agentDir } : {}),
       ...(leaseAgentDir ? { leaseAgentDir } : {}),
       ...(leaseScope ? { leaseScope } : {}),
