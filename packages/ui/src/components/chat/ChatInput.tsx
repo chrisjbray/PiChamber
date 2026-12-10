@@ -164,6 +164,7 @@ import { ComposerAutocompletePopups } from "./composer/ui/ComposerAutocompletePo
 import { useExtensionOverlayDims } from "./extension/custom/useOverlayDims";
 import { ComposerFooter } from "./composer/ui/ComposerFooter";
 import { ComposerPluginToggles } from "./composer/ui/ComposerPluginToggles";
+import { useComposerResize } from "./composer/state/useComposerResize";
 import type { ComposerTarget } from "@/plugins/sessionStore";
 import { useDraftComposerControls, useDraftRuntime } from "@/plugins/useDraftRuntime";
 import { useHasComposerToggles } from "@/plugins/composerToggles";
@@ -2545,6 +2546,11 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
     editorRef: composerRef,
   });
 
+  const canResizeComposer = !isMiniChatSurface && !isComposerExpanded && !dictationActive
+    && Boolean(currentSessionId || newSessionDraftOpen);
+  const composerResize = useComposerResize(canResizeComposer);
+  const resizeHandleRef = React.useRef<HTMLDivElement>(null);
+
   // On phones the send button keeps the same inset from the right and bottom
   // edges as the text and attach button keep from the left (about 13px),
   // instead of crowding into the rounded corner.
@@ -2772,6 +2778,40 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                   onClose={closeAutocomplete}
                   onCommandComboboxStateChange={setCommandComboboxState}
                 />
+                {canResizeComposer ? (
+                  <div className="relative flex shrink-0 justify-center">
+                    <div
+                      ref={resizeHandleRef}
+                      role="separator"
+                      aria-orientation="horizontal"
+                      aria-label="Resize message editor"
+                      aria-controls={composerResize.editorId}
+                      tabIndex={0}
+                      title="Drag to resize. Use Up and Down arrows, or Enter to reset."
+                      data-no-drawer-swipe="true"
+                      className="flex h-7 w-24 touch-none cursor-ns-resize select-none items-center justify-center rounded-md text-muted-foreground hover:bg-interactive-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                      {...composerResize.handle}
+                    >
+                      <span aria-hidden="true" className="h-1 w-8 rounded-full bg-current" />
+                    </div>
+                    {composerResize.manual ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="absolute right-3 top-0 typography-micro text-muted-foreground"
+                        aria-label="Reset message editor height"
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={(event) => {
+                          if (event.detail === 0) resizeHandleRef.current?.focus({ preventScroll: true });
+                          composerResize.reset();
+                        }}
+                      >
+                        Reset
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
                 <ComposerFooter
                   isMobile={isMobile}
                   isInline={isInlineComposer}
@@ -2916,8 +2956,12 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                       <div
                         className={cn(
                           "relative overflow-hidden",
-                          isComposerExpanded && "flex flex-1 min-h-0 flex-col",
+                          (isComposerExpanded || composerResize.height !== undefined) && "flex min-h-0 flex-col",
+                          isComposerExpanded && "flex-1",
                         )}
+                        id={composerResize.editorId}
+                        ref={composerResize.editorAreaRef}
+                        style={{ height: composerResize.height }}
                         onDragEnter={handleDragEnter}
                         onDragOver={handleDragOver}
                         onDropCapture={handleDropCapture}
@@ -2969,7 +3013,7 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                           autoCorrect={inputMode !== "shell"}
                           autoCapitalize={inputMode !== "shell" ? "sentences" : "none"}
                           spellCheck={isMobile}
-                          fillContainer={isComposerExpanded}
+                          fillContainer={isComposerExpanded || composerResize.height !== undefined}
                           maxLines={
                             isMobile
                               ? MAX_MOBILE_COMPOSER_LINES
