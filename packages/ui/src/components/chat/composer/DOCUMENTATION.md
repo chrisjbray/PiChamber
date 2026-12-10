@@ -219,6 +219,22 @@ Send and Queue require every draft attachment to be ready. The handlers repeat t
 
 The server returns one authoritative transcript after Done. `ChatInput` pads it through `withInlineInsertionBoundaries`, inserts it at the captured range in one CodeMirror transaction, restores focus, and leaves sending to the user. Cancel, permission denial, disconnect, empty audio, model download, and transcription failure leave the draft and attachments unchanged.
 
+## Manual height
+
+The stacked composer's top divider resizes only the editor; the draft,
+CodeMirror instance, toolbar, attachments and submit path retain their normal
+ownership. Drag upward/downward or focus the divider and use Arrow Up/Down
+(24 CSS pixels), Home/End (bounds), or Enter (reset). Reset returns to the
+existing line-based auto-grow. Mini-chat, the fullscreen composer and the
+recorder are not resized.
+
+`state/useComposerResize.ts` keeps a single optional height in local storage
+for the browser origin; drafts and transcripts never contain it. The current
+chat area, visual viewport and measured non-editor form height constrain the
+applied size without overwriting the preference on viewport changes. Only
+completed drags or keyboard actions update storage; canceled or lost pointer
+capture discards the preview. Touch scrolling stays native off the divider.
+
 ## Mobile
 
 The composer card exposes `data-composer-card` for opt-in Performance overlay
