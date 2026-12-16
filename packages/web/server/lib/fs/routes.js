@@ -214,6 +214,18 @@ export const registerFsRoutes = (app, {
     }
   };
 
+  // The instance store is not a general workspace or config root.
+  const projectSettingsPlace = async (target, mkdir = false) => {
+    const dataDir = path.resolve(resolvePiChamberDataDir());
+    const projects = path.join(dataDir, 'projects');
+    if (configRoots.some((root) => isPathInside(path.resolve(root), projects))) return null;
+    const relative = path.relative(projects, path.resolve(normalizeDirectoryPath(target)));
+    if (mkdir ? relative !== '' : !/^path_[A-Za-z0-9_.-]+\.json$/.test(relative)) return null;
+    const base = path.join(await canonicalPath(dataDir), 'projects');
+    if (await canonicalPath(base) !== base) throw refusal(403, 'Access denied');
+    return { base, resolved: path.join(base, relative), projectSettings: true };
+  };
+
   const worktreeRoots = async (directory) => {
     try {
       const { getWorktrees } = await import('../git/index.js');
@@ -251,7 +263,11 @@ export const registerFsRoutes = (app, {
   };
 
   /** Refuses a real path that is neither under its `base` nor in an extra folder; returns the latter's access. */
-  const requireAccess = async ({ base, directory }, real, denied) => {
+  const requireAccess = async ({ base, directory, projectSettings }, real, denied) => {
+    if (projectSettings) {
+      if (await canonicalPath(base) !== base || !isPathInside(base, real)) throw refusal(403, denied);
+      return null;
+    }
     if (base && isPathInside(await canonicalPath(base), real)) return null;
     const access = await extraFolderAccess(directory, real);
     if (!access) throw refusal(403, denied);
@@ -288,7 +304,8 @@ export const registerFsRoutes = (app, {
         throw error;
       }
     } else {
-      const place = await resolveInWorkspace(req, targetPath, { extraFolders });
+      const place = (scope === 'read' ? await projectSettingsPlace(targetPath) : null)
+        ?? await resolveInWorkspace(req, targetPath, { extraFolders });
       file = await fsPromises.realpath(place.resolved);
       extraFolder = await requireAccess(place, file, 'Access to file denied');
       if (extraFolder && !extraFolders) throw refusal(403, 'Access to file denied');
@@ -310,7 +327,7 @@ export const registerFsRoutes = (app, {
       console.warn('Rejected outside-workspace mkdir without trusted directory grant');
       throw refusal(403, 'Outside workspace directory creation requires a grant');
     }
-    const { resolved } = await resolveForChange(req, target);
+    const { resolved } = await projectSettingsPlace(target, true) ?? await resolveForChange(req, target);
     await fsPromises.mkdir(resolved, { recursive: true });
     return { success: true, path: resolved };
   });
@@ -514,7 +531,7 @@ export const registerFsRoutes = (app, {
     // Writers take turns per canonical path, so two saves with the same base
     // revision cannot interleave check+replace, also when they arrive through
     // different symlink spellings of the same file.
-    const place = await resolveInWorkspace(req, target, { extraFolders: true });
+    const place = await projectSettingsPlace(target) ?? await resolveInWorkspace(req, target, { extraFolders: true });
     const { resolved } = place;
     let lockKey = await canonicalPath(resolved);
     for (let attempt = 1; ; attempt += 1) {

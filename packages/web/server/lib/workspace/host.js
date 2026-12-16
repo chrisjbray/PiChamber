@@ -46,7 +46,8 @@ export const registerWorkspaceIntegrations = ({
     buildAugmentedPath,
     resolveGitBinaryForSpawn: resolveGitBinary,
     extraFoldersFor,
-    configRoots: [path.join(os.homedir(), '.config'), path.join(dataDir, 'projects')],
+    configRoots: [path.join(os.homedir(), '.config')],
+    resolvePiChamberDataDir: () => dataDir,
   });
   const terminalRuntime = createTerminalRuntime({
     app,

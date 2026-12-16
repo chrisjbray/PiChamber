@@ -42,6 +42,8 @@ Own filesystem API behavior for the web server runtime, including workspace-boun
   - Git-ignore checks use bounded directory concurrency and a positive configurable timeout (`PICHAMBER_GIT_CHECK_IGNORE_TIMEOUT_MS`, default 2500 ms). Concurrent searches share identical in-flight checks. A failed or timed-out check fails the search instead of returning files that may be ignored.
   - Search reads through canonical paths for boundary enforcement, but result paths stay in the caller's requested path space so symlinked workspaces remain navigable.
 
+A custom data directory outside the normal config root grants only read/write of `projects/path_*.json` and creation of `projects/`. Resolved settings paths stay under the instance store.
+
 ## Project icons
 - `GET /api/fs/project-icon?directory=<dir>` returns the image a project already uses as its icon, or HTTP 204 when it has none. `directory` is required; the route never falls back to the server cwd or the `x-pichamber-directory` header alone. A missing directory is HTTP 404, distinct from "no icon".
 - Lookup order: well-known files at the project root (`favicon.*`, `public/`, `static/`, Next.js `app/` and `src/app/` icons, `assets/icon|logo`), then the icon declared in an HTML `<link rel="icon">` or a framework head config (`{ rel: 'icon', href }`) in `index.html` or a root route file, then the same search inside monorepo packages under `apps/*` and `packages/*` (`web`, `app`, `www`, `site`, `frontend`, `client`, `ui` first, at most 32 per parent).

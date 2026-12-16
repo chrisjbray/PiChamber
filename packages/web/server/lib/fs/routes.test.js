@@ -58,7 +58,8 @@ const start = async (overrides = {}) => {
     resolveProjectDirectory: async (req) => ({ directory: req.path ? root : req.query.directory }),
     buildAugmentedPath: (value) => value,
     resolveGitBinaryForSpawn: () => 'git',
-    configRoots: [path.join(outside, '.config'), path.join(outside, 'data', 'projects')],
+    configRoots: [path.join(outside, '.config')],
+    resolvePiChamberDataDir: () => path.join(outside, 'data'),
     ...overrides,
   });
   const origin = await serve(app);
@@ -217,9 +218,31 @@ describe('staying inside the project', () => {
   it('allows the project settings kept in PiChamber\'s data folder, and nothing beside them', async () => {
     const api = await start();
     const kept = (name) => path.join(outside, 'data', name);
-    expect((await api.post('write', { path: kept('projects/a.json'), content: '{}', expectedRevision: null })).status).toBe(200);
-    expect((await api.get('read', { path: kept('projects/a.json') })).status).toBe(200);
+    const target = kept('projects/path_YQ.json');
+    expect((await api.get('read', { path: target, optional: 'true' })).header('x-pichamber-file-exists')).toBe('false');
+    expect((await api.post('mkdir', { path: kept('projects') })).status).toBe(200);
+    expect((await api.post('write', { path: target, content: '{}', expectedRevision: null })).status).toBe(200);
+    expect((await api.get('read', { path: target })).status).toBe(200);
+    expect((await api.post('delete', { path: target })).status).toBe(400);
+    expect((await api.get('read', { path: kept('projects/other.json') })).status).toBe(400);
     expect((await api.get('read', { path: kept('jwt-secret') })).status).toBe(400);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps instance project settings inside their store', async () => {
+    const api = await start();
+    const projects = path.join(outside, 'data', 'projects');
+    const target = path.join(projects, 'path_YQ.json');
+    const elsewhere = path.join(outside, 'elsewhere');
+    await fsPromises.mkdir(elsewhere);
+    await fsPromises.writeFile(path.join(elsewhere, 'settings.json'), '{}');
+    await fsPromises.mkdir(projects, { recursive: true });
+    await fsPromises.symlink(path.join(elsewhere, 'settings.json'), target);
+    expect((await api.get('read', { path: target })).status).toBe(403);
+    expect((await api.post('write', { path: target, content: 'changed' })).status).toBe(403);
+    await fsPromises.unlink(target);
+    await fsPromises.rmdir(projects);
+    await fsPromises.symlink(elsewhere, projects, 'dir');
+    expect((await api.post('mkdir', { path: projects })).status).toBe(403);
   });
 
   it.skipIf(process.platform === 'win32')('opens and saves files in the extra folders its sandbox was given, and nothing beside them', async () => {
