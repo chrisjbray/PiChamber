@@ -37,6 +37,7 @@ Own filesystem API behavior for the web server runtime, including workspace-boun
     - `GET /api/fs/find`
   - Owns exec job queue state (`execJobs`) and lifecycle/TTL pruning.
   - Enforces workspace boundary checks with active project + worktree fallback support. An explicit `directory` query is authoritative over a stale runtime directory header, which lets user-confirmed directory-browser operations and project-local optional configuration probes scope themselves to the selected directory. `optional=true` converts only a missing file to an empty success; it never bypasses workspace policy.
+  - For data directories outside the normal user config root, `mkdir` permits the instance's `projects/` directory, and `read` and `write` permit its direct `path_*.json` files. This exception does not extend to other data files or other routes. It rejects links that leave the project settings directory.
 - `createFsSearchRuntime({ fsPromises, path, spawn, resolveGitBinaryForSpawn, gitCheckIgnoreTimeoutMs })` from `search.js`
   - Returns `{ searchFilesystemFiles(rootPath, options) }`.
   - Supports fuzzy file and directory matching, hidden-file handling, fixed build-output exclusions, and optional `git check-ignore` filtering.

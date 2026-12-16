@@ -21,6 +21,15 @@ const pruneOutsideFileGrants = () => {
   }
 };
 
+const realpathOrMissing = async (fsPromises, target) => {
+  try {
+    return await fsPromises.realpath(target);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return target;
+    throw error;
+  }
+};
+
 const isOsPermissionError = (error) => (
   error
   && typeof error === 'object'
@@ -519,8 +528,26 @@ export const registerFsRoutes = (app, dependencies) => {
     buildAugmentedPath,
     resolveGitBinaryForSpawn,
     pichamberUserConfigRoot,
+    resolvePiChamberDataDir: getDataDir = resolvePiChamberDataDir,
     pickDirectory = pickHostDirectory,
   } = dependencies;
+
+  const resolveProjectSettingsPath = async (targetPath, directory = false) => {
+    const dataDir = getDataDir();
+    const projects = path.join(dataDir, 'projects');
+    if (isPathWithinRoot(projects, pichamberUserConfigRoot, path, os)) return null;
+
+    const relative = path.relative(projects, normalizeDirectoryPath(targetPath));
+    if (directory ? relative !== '' : !/^path_[A-Za-z0-9_.-]+\.json$/.test(relative)) return null;
+
+    // Do not grant access to the rest of the data directory or to links out of projects/.
+    const base = path.join(await realpathOrMissing(fsPromises, dataDir), 'projects');
+    if (path.relative(base, await realpathOrMissing(fsPromises, base)) !== '') {
+      return { ok: false, error: 'Project settings directory cannot point outside its configured location' };
+    }
+    return { ok: true, base, resolved: path.join(base, relative), projectSettings: true };
+  };
+
   const projectIcons = createProjectIconResolver({ fsPromises, path });
   const realpathCache = createRealpathCache({
     realpath: fsPromises.realpath.bind(fsPromises),
@@ -707,9 +734,7 @@ export const registerFsRoutes = (app, dependencies) => {
       if (!home || typeof home !== 'string' || home.length === 0) {
         return res.status(500).json({ error: 'Failed to resolve home directory' });
       }
-      const pichamberDataDir = typeof dependencies?.resolvePiChamberDataDir === 'function'
-        ? dependencies.resolvePiChamberDataDir()
-        : resolvePiChamberDataDir();
+      const pichamberDataDir = getDataDir();
       return res.json({ home, pichamberDataDir });
     } catch (error) {
       console.error('Failed to resolve home directory:', error);
@@ -729,7 +754,7 @@ export const registerFsRoutes = (app, dependencies) => {
         console.warn('Rejected outside-workspace mkdir without trusted directory grant');
         return res.status(403).json({ error: 'Outside workspace directory creation requires a grant' });
       } else {
-        const resolved = await resolveWorkspacePathFromContext({
+        const resolved = await resolveProjectSettingsPath(dirPath, true) ?? await resolveWorkspacePathFromContext({
           req,
           targetPath: dirPath,
           resolveProjectDirectory,
@@ -951,7 +976,10 @@ export const registerFsRoutes = (app, dependencies) => {
     }
 
     try {
-      const resolved = await resolveReadPathFromContext({
+      const projectSettings = req.query.allowOutsideWorkspace === 'true'
+        ? null
+        : await resolveProjectSettingsPath(filePath);
+      const resolved = projectSettings ?? await resolveReadPathFromContext({
         req,
         targetPath: filePath,
         scope: 'read',
@@ -971,7 +999,7 @@ export const registerFsRoutes = (app, dependencies) => {
 
       const [canonicalPath, canonicalBase] = await Promise.all([
         fsPromises.realpath(resolved.resolved),
-        fsPromises.realpath(resolved.base).catch(() => path.resolve(resolved.base)),
+        resolved.projectSettings ? resolved.base : fsPromises.realpath(resolved.base).catch(() => path.resolve(resolved.base)),
       ]);
 
       if (!isPathWithinRoot(canonicalPath, canonicalBase, path, os)) {
@@ -1220,7 +1248,7 @@ export const registerFsRoutes = (app, dependencies) => {
     const forceOverwrite = overwrite === true;
 
     try {
-      const resolved = await resolveWorkspacePathFromContext({
+      const resolved = await resolveProjectSettingsPath(filePath) ?? await resolveWorkspacePathFromContext({
         req,
         targetPath: filePath,
         resolveProjectDirectory,
@@ -1241,12 +1269,7 @@ export const registerFsRoutes = (app, dependencies) => {
       let outcome = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         outcome = await withFileWriteLock(lockKey, async () => {
-          const writePath = await fsPromises.realpath(resolved.resolved).catch((error) => {
-            if (error && typeof error === 'object' && error.code === 'ENOENT') {
-              return resolved.resolved;
-            }
-            throw error;
-          });
+          const writePath = await realpathOrMissing(fsPromises, resolved.resolved);
           // The target may have been created or re-pointed between lock-key
           // resolution and lock acquisition (delete/recreate races). Re-key
           // onto the canonical path so the compare+replace below still runs
@@ -1254,8 +1277,11 @@ export const registerFsRoutes = (app, dependencies) => {
           if (writePath !== lockKey && attempt < 2) {
             return { __rekey: writePath };
           }
-          const canonicalBase = await fsPromises.realpath(resolved.base).catch(() => path.resolve(resolved.base));
-        if (!isPathWithinRoot(writePath, canonicalBase, path, os)) {
+          const canonicalBase = resolved.projectSettings
+            ? resolved.base
+            : await fsPromises.realpath(resolved.base).catch(() => path.resolve(resolved.base));
+        if (!isPathWithinRoot(writePath, canonicalBase, path, os)
+          || (resolved.projectSettings && !isPathWithinRoot(lockKey, canonicalBase, path, os))) {
           return res.status(403).json({ error: 'Access denied' });
         }
 
