@@ -451,7 +451,7 @@ describe('fs file-save revisions (finding #8)', () => {
     return { store, fsPromises, calls, externalWrite, externalDelete };
   };
 
-  const registerReadWrite = (fsPromises) => {
+  const registerReadWrite = (fsPromises, options = {}) => {
     const { app, getRoute } = createRouteRegistry();
     registerFsRoutes(app, {
       os: { homedir: () => '/home/user' },
@@ -464,13 +464,73 @@ describe('fs file-save revisions (finding #8)', () => {
       buildAugmentedPath: () => '/usr/bin',
       resolveGitBinaryForSpawn: () => 'git',
       pichamberUserConfigRoot: '/home/user/.config',
+      ...options,
     });
     return {
       read: getRoute('GET', '/api/fs/read'),
       write: getRoute('POST', '/api/fs/write'),
+      mkdir: getRoute('POST', '/api/fs/mkdir'),
       stat: getRoute('GET', '/api/fs/stat'),
     };
   };
+
+  it('reads and saves project settings in the instance data directory, not the default store', async () => {
+    const directory = '/instance/projects';
+    const target = `${directory}/path_L3JlcG8.json`;
+    const defaultTarget = '/home/user/.config/pichamber/projects/path_L3JlcG8.json';
+    const { fsPromises, store } = createMemoryFs({ [defaultTarget]: '{"stable":true}' });
+    const { mkdir, read, write } = registerReadWrite(fsPromises, { resolvePiChamberDataDir: () => '/instance' });
+
+    const missing = createMockResponse();
+    await read({ query: { path: target, optional: 'true' } }, missing);
+    expect(missing.statusCode).toBe(200);
+    expect(missing.getHeader('x-pichamber-file-exists')).toBe('false');
+
+    const created = createMockResponse();
+    await mkdir({ body: { path: directory } }, created);
+    expect(created.body).toMatchObject({ success: true, path: directory });
+
+    const saved = createMockResponse();
+    await write({ body: { path: target, content: '{"dev":true}', expectedRevision: null } }, saved);
+    expect(saved.body).toMatchObject({ success: true, path: target });
+    expect(store.get(defaultTarget)).toBe('{"stable":true}');
+
+    const loaded = createMockResponse();
+    await read({ query: { path: target } }, loaded);
+    expect(loaded.body).toBe('{"dev":true}');
+  });
+
+  it('does not extend project settings access to other data files or escaping symlinks', async () => {
+    const directory = '/instance/projects';
+    const link = `${directory}/path_L3JlcG8.json`;
+    const outside = '/instance/private.json';
+    const { fsPromises } = createMemoryFs({ [outside]: '{}', [link]: '{}' });
+    const realpath = fsPromises.realpath;
+    let linkedRoot = false;
+    fsPromises.realpath = async (target) => {
+      if (target === link) return outside;
+      if (linkedRoot && target === directory) return '/other-store';
+      return realpath(target);
+    };
+    const { mkdir, read, write } = registerReadWrite(fsPromises, { resolvePiChamberDataDir: () => '/instance' });
+
+    const direct = createMockResponse();
+    await read({ query: { path: outside } }, direct);
+    expect(direct.statusCode).toBe(400);
+
+    const linked = createMockResponse();
+    await read({ query: { path: link } }, linked);
+    expect(linked.statusCode).toBe(403);
+
+    const linkedWrite = createMockResponse();
+    await write({ body: { path: link, content: 'overwritten' } }, linkedWrite);
+    expect(linkedWrite.statusCode).toBe(403);
+
+    linkedRoot = true;
+    const linkedDirectory = createMockResponse();
+    await mkdir({ body: { path: directory } }, linkedDirectory);
+    expect(linkedDirectory.statusCode).toBe(400);
+  });
 
   it('two readers observe the same opaque revision', async () => {
     const mem = createMemoryFs({ '/repo/a.txt': 'hello' });
