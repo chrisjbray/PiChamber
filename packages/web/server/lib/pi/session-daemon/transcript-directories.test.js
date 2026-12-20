@@ -71,6 +71,37 @@ it('accepts absent config but rejects invalid paths, overlapping stores and link
   await expect(load()).rejects.toMatchObject(bad);
 });
 
+const start = async () => {
+  daemon = createPiSessionDaemonSupervisor({
+    cwd: otherProject,
+    dataDir,
+    env: {
+      ...process.env,
+      XDG_RUNTIME_DIR: root,
+      PICHAMBER_PI_SESSION_DAEMON_ENDPOINT: process.platform === 'win32' ? '' : join(root, 'daemon.sock'),
+      PICHAMBER_PI_AGENT_DIR: agentDir,
+      PICHAMBER_DATA_DIR: dataDir,
+    },
+    port: 13001,
+    transcriptDirectories: await load(),
+  });
+  return daemon.start();
+};
+
+it('provisions one durable general session without starting an agent', async () => {
+  await save({ [project]: transcripts });
+  await start();
+  const provision = () => daemon.request('sessions.ensureGeneral', { cwd: project, transcriptDirectory: transcripts });
+  const [first, again] = await Promise.all([provision(), provision()]);
+  expect(again).toEqual(first);
+  expect((await daemon.request('runtime.health')).residentSessions).toBe(0);
+  expect((await daemon.request('sessions.list', { cwd: project })).sessions.map(({ session }) => [session.id, session.title])).toEqual([[first.sessionId, 'general']]);
+  await daemon.stop();
+  await start();
+  expect(await provision()).toEqual(first);
+  expect((await readdir(transcripts)).filter((name) => name.endsWith('.jsonl'))).toEqual([`managed-general_${first.sessionId}.jsonl`]);
+}, 60_000);
+
 it('creates, reopens by ID, appends and clones in the selected stores across a daemon restart', async () => {
   await save({ [project]: transcripts });
   await mkdir(join(agentDir, 'extensions'));
@@ -87,22 +118,6 @@ export default (pi) => {
 `);
   await writeFile(join(agentDir, 'settings.json'), JSON.stringify({ defaultProvider: 'transcript-test', defaultModel: 'faux' }));
   await writeFile(join(agentDir, 'auth.json'), JSON.stringify({ 'transcript-test': { type: 'api_key', key: 'faux-test-key' } }));
-  const start = async () => {
-    daemon = createPiSessionDaemonSupervisor({
-      cwd: otherProject,
-      dataDir,
-      env: {
-        ...process.env,
-        XDG_RUNTIME_DIR: root,
-        PICHAMBER_PI_SESSION_DAEMON_ENDPOINT: process.platform === 'win32' ? '' : join(root, 'daemon.sock'),
-        PICHAMBER_PI_AGENT_DIR: agentDir,
-        PICHAMBER_DATA_DIR: dataDir,
-      },
-      port: 13001,
-      transcriptDirectories: await load(),
-    });
-    return daemon.start();
-  };
   const first = await start();
   const transcript = async (directory, id) => {
     const file = (await readdir(directory)).find((name) => name.endsWith(`_${id}.jsonl`));

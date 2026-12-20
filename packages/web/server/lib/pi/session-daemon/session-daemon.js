@@ -298,7 +298,7 @@ export function createSessionDaemon({
     residency, refresh, activity, stream, extensions, model, titles, userBash, sendOperationTtlMs,
   });
   const lifecycle = createSessionLifecycle({
-    agentDir, transcriptStore, directories, leases, residency, refresh, createRuntime, findStored, model, titles, detail, aliases, extensions, pendingInput, settleControls,
+    agentDir, transcriptStore, directories, leases, residency, refresh, createRuntime, findStored, listFolder: catalog.listFolder, model, titles, detail, aliases, extensions, pendingInput, settleControls,
   });
   const tree = createSessionTree({ residency, detail, aliases });
   const onSessionEvent = createPiSessionEvents({ stream, activity, residency, refresh, extensions, tools, toolRenderer, aliases, titles });
@@ -445,6 +445,7 @@ export function createSessionDaemon({
         ? engineRouter.mergeSessionList(sessions, await directories.resolveStoreDirectory(directory))
         : { sessions };
     }),
+    'sessions.ensureGeneral': lifecycle.ensureGeneralSession,
     'sessions.create': inThisEpoch(async (payload) => await engineRouter.create(payload) ?? lifecycle.create(payload)),
     'sessions.open': inThisEpoch(({ sessionId, limit }, directory) => detail.open(sessionId, directory, { limit })),
     'sessions.messages': inThisEpoch(async ({ sessionId, before, limit }, directory) => ({

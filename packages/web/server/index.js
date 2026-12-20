@@ -387,6 +387,7 @@ export async function startWebUiServer(options = {}) {
     uiSettingsStore,
     settingsStore: piSettingsStore,
     onPiChamberSettingsChanged: titleDaemonSync.changed,
+    transcriptDirectories,
     onSessionDeleted: async (sessionId) => {
       if (await pluginService.forgetSession(sessionId)) pluginDaemonSync.changed();
     },

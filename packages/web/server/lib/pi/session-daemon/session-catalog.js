@@ -185,6 +185,7 @@ export const createSessionCatalog = ({
   const listings = new Map();
   return {
     find,
+    listFolder,
     /** The rows of a folder's sessions. Concurrent requests for one folder share the read. */
     async list(requestedDirectory) {
       const directory = await directories.resolveStoreDirectory(requestedDirectory);

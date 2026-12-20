@@ -1,11 +1,15 @@
 // Making and removing sessions: new ones, the drafts behind a new-session
 // screen, forks, and deletion.
-import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { link, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { SessionManager } from '@earendil-works/pi-coding-agent';
 
 import { resolvePiChamberDataDir } from '../../pichamber-data-dir.js';
+import { withCrossProcessLock } from '../../server/cross-process-lock.js';
 import { isPiThinkingLevel } from '../thinking-levels.js';
 import { invalidArgument, isId, SessionDaemonProtocolError } from './ipc-protocol.js';
-import { validatePiSessionJsonlDirectory } from './session-jsonl.js';
+import { readPiSessionJsonlHeader, validatePiSessionJsonlDirectory } from './session-jsonl.js';
 import { resolveEffectiveRetryLimit } from './session-retry-limits.js';
 
 const isOptional = (value, isValid) => value === undefined || isValid(value);
@@ -37,6 +41,7 @@ export const createSessionLifecycle = ({
   refresh,
   createRuntime,
   findStored,
+  listFolder,
   model: sessionModel,
   titles,
   detail,
@@ -106,6 +111,51 @@ export const createSessionLifecycle = ({
       const maxRetries = await resolveEffectiveRetryLimit({ payloadRetryLimit: requested, dataDir: resolvePiChamberDataDir() });
       if (maxRetries !== undefined) services.settingsManager.applyOverrides({ retry: { maxRetries } });
     } catch {}
+  };
+
+  // Provisioning is separate from normal (ephemeral) session creation. It
+  // writes only a Pi header and title, without starting an agent runtime.
+  const ensureGeneralSession = async ({ cwd, transcriptDirectory } = {}) => {
+    if (typeof cwd !== 'string' || typeof transcriptDirectory !== 'string'
+      || transcriptStore.configuredCwd(cwd) !== cwd
+      || await transcriptStore.directoryFor(cwd) !== transcriptDirectory) {
+      throw new SessionDaemonProtocolError('WORKSPACE_MAPPING_NOT_LOADED', 'The workspace mapping is not loaded.');
+    }
+    directories.refuseSandboxed(cwd);
+    return withCrossProcessLock(join(transcriptDirectory, '.managed-general.lock'), async () => {
+      const prefix = 'managed-general_';
+      const names = (await readdir(transcriptDirectory)).filter((name) => name.startsWith(prefix) && name.endsWith('.jsonl'));
+      const conflict = () => new SessionDaemonProtocolError('GENERAL_SESSION_CONFLICT', 'Resolve the conflicting general session first.');
+      if (names.length > 1) throw conflict();
+      let sessionId;
+      if (names.length === 1) {
+        const { id, cwd: sessionCwd } = await readPiSessionJsonlHeader(join(transcriptDirectory, names[0]));
+        if (sessionCwd !== cwd || names[0] !== `${prefix}${id}.jsonl`) throw conflict();
+        sessionId = id;
+      }
+      const rows = await listFolder(cwd);
+      if (rows.some(({ session }) => session.title === 'general' && session.id !== sessionId)) throw conflict();
+      if (sessionId) {
+        if (!rows.some(({ session }) => session.id === sessionId)) throw conflict();
+        return { sessionId };
+      }
+
+      // The SDK initializes an explicit zero-byte file immediately, unlike
+      // SessionManager.create(). Keep that scratch file out of the catalog;
+      // publish only the complete file, on the same filesystem, without replacing anything.
+      const scratch = join(transcriptDirectory, `.managed-general-${randomUUID()}.tmp`);
+      await writeFile(scratch, '', { flag: 'wx', mode: 0o600 });
+      try {
+        const manager = SessionManager.open(scratch, transcriptDirectory, cwd);
+        manager.appendSessionInfo('general');
+        sessionId = manager.getSessionId();
+        await link(scratch, join(transcriptDirectory, `${prefix}${sessionId}.jsonl`));
+      } finally {
+        await rm(scratch, { force: true });
+      }
+      titles.publishTitle(sessionId, 'general', cwd);
+      return { sessionId };
+    });
   };
 
   const create = async (payload) => {
@@ -228,5 +278,5 @@ export const createSessionLifecycle = ({
     }
   };
 
-  return { create, discardDraft, fork, remove };
+  return { ensureGeneralSession, create, discardDraft, fork, remove };
 };

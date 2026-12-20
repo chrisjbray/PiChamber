@@ -19,7 +19,7 @@ import { codedError, integer, number, pickAll, string, stringUpTo } from './publ
 import { createDaemonRouting } from './routes/daemon-routing.js';
 import { registerEventRoute } from './routes/events.js';
 import { registerExtensionRoutes } from './routes/extensions.js';
-import { createRoute, warn } from './routes/http.js';
+import { bodyOf, createRoute, warn } from './routes/http.js';
 import { registerProviderRoutes } from './routes/providers.js';
 import { registerResourceRoutes } from './routes/resources.js';
 import { registerSessionRoutes } from './routes/sessions.js';
@@ -60,6 +60,7 @@ export const registerPiRuntimeRoutes = (app, {
   settingsStore = createPiSettingsStore(),
   sessionShelfStore = createPiSessionShelfStore({ archiveStore }),
   uiSettingsStore = createPiUiSettingsStore(),
+  transcriptDirectories = [],
   snippetsStore = createPiSnippetsStore(),
   listCustomThemes = listPiCustomThemes,
   updates = packageUpdates,
@@ -105,6 +106,22 @@ export const registerPiRuntimeRoutes = (app, {
     });
     registerPiSandboxRoutes(app, { sandboxManager });
   }
+
+  route('post', '/workspaces', async (req) => {
+    const { directory, transcriptDirectory, label } = bodyOf(req);
+    if (typeof directory !== 'string' || typeof transcriptDirectory !== 'string'
+      || typeof label !== 'string' || !label.trim() || label.length > 128) throw codedError('INVALID_ARGUMENT');
+    // Only paths explicitly approved in the startup snapshot can be provisioned.
+    if (!transcriptDirectories.some(([cwd, target]) => cwd === directory && target === transcriptDirectory)) {
+      throw codedError('WORKSPACE_MAPPING_NOT_LOADED');
+    }
+    const projectId = await uiSettingsStore.ensureProject(directory, label.trim());
+    await sandboxManager?.reconcile();
+    if (sandboxManager?.sandboxFor(directory)) throw codedError('DIRECTORY_SANDBOXED');
+    const result = await mainDaemon().request('sessions.ensureGeneral', { cwd: directory, transcriptDirectory });
+    if (typeof result?.sessionId !== 'string' || !result.sessionId) throw codedError('MALFORMED_DAEMON_RESPONSE');
+    return { directory, projectId, sessionId: result.sessionId };
+  });
 
   registerSettingsRoutes(route, {
     mainDaemon, piConfigChanged, sandboxManager, trustAsk, settingsStore, uiSettingsStore, listCustomThemes, smallModelGenerator, onPiChamberSettingsChanged,

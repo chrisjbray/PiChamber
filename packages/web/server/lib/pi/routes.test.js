@@ -272,6 +272,24 @@ describe('Pi routes', () => {
     expect(daemonAsked).not.toHaveBeenCalled();
   });
 
+  it('registers only a mapped workspace and returns its durable session', async () => {
+    const directory = '/workspace';
+    const transcriptDirectory = '/sessions';
+    const ensureProject = vi.fn(async () => 'project-id');
+    const daemon = fakeDaemon({ 'sessions.ensureGeneral': { sessionId: 'general-id' } });
+    const call = await startRoutes(daemon, {
+      transcriptDirectories: [[directory, transcriptDirectory]], uiSettingsStore: { ensureProject },
+    });
+    const register = (path) => call('POST', '/workspaces', { directory, transcriptDirectory: path, label: 'Demo' });
+    expect((await register('/unmapped')).status).toBe(503);
+    expect(ensureProject).not.toHaveBeenCalled();
+    expect(await register(transcriptDirectory)).toEqual({
+      status: 200, body: { directory, projectId: 'project-id', sessionId: 'general-id' },
+    });
+    expect(ensureProject).toHaveBeenCalledWith(directory, 'Demo');
+    expect(daemon.sent('sessions.ensureGeneral')).toEqual([{ cwd: directory, transcriptDirectory }]);
+  });
+
   it('reports daemon health at once, without its endpoint or pid', async () => {
     const daemon = fakeDaemon();
     const asked = [];
