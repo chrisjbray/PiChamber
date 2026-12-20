@@ -1511,6 +1511,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
         renderProjectStatusIndicator={renderProjectStatusIndicator}
         openSidebarMenuKey={openSidebarMenuKey}
         setOpenSidebarMenuKey={setOpenSidebarMenuKey}
+        editingSessionId={editingId}
         isInlineEditing={isInlineEditing}
       />
 

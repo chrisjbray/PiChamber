@@ -186,6 +186,8 @@ export const SessionShelfStack = <T extends ShelfListItem>({
 };
 
 interface SidebarThreadsListProps {
+  // The stable row renderer reads sidebar edit state; invalidate React.memo when the target changes.
+  editingSessionId: string | null;
   items: readonly ThreadsListItem[];
   shelves: SessionShelves<ThreadsListItem>;
   /** Archived sessions, newest first; empty while searching, when they show in place. */

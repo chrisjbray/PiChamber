@@ -81,6 +81,7 @@ type Props = {
   reorderProjects: (fromIndex: number, toIndex: number) => void;
   openSidebarMenuKey: string | null;
   setOpenSidebarMenuKey: (key: string | null) => void;
+  editingSessionId?: string | null;
   isInlineEditing: boolean;
 };
 
@@ -305,6 +306,7 @@ function SidebarProjectsListComponent(props: Props): React.ReactNode {
         </div>
       ) : isThreads && shelves && props.renderSessionNode ? (
         <SidebarThreadsList
+          editingSessionId={props.editingSessionId ?? null}
           items={allFolderSessions}
           shelves={shelves}
           archived={archived}
