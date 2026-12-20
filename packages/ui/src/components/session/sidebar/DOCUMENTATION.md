@@ -37,6 +37,8 @@ Row anatomy: the title line carries the title and the trailing status (timestamp
 
 Working indicator: shown only while the session is streaming. `card` rows overlay it on the right edge, on top of the row, as a soft primary glow that breathes in from the edge (`oc-session-row-working-aura`, opacity-only, off under reduced motion) with the indicator standing where the timestamp is and the elapsed turn time stacked beneath it where the details line ends, or beside it in a row without a details line: nothing beneath it moves, and the `oc-session-row-working-fade` mask (`index.css`) fully hides the content under the overlay and fades the content next to it. The turn time lives in the overlay rather than the details line so a turn starting or ending never reflows the row; it falls back to the details line only when the overlay is suppressed (quick actions pinned visible). rows with hover quick actions drop the fade and the indicator while hovered or focused. `tree` rows show it in the leading gutter instead.
 
+Each row owns its rename editor. A pending save can finish after the form closes, but it cannot close a newer form.
+
 ## File summaries
 
 ### Components

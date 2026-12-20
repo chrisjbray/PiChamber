@@ -13,7 +13,7 @@ export const SessionRenameForm: React.FC<{ sessionId: string; title: string; cla
   const formRef = React.useRef<HTMLFormElement>(null);
   const savingRef = React.useRef(false);
   const save = async () => {
-    if (savingRef.current) return;
+    if (!formRef.current || savingRef.current) return;
     savingRef.current = true;
     const next = draft.trim();
     try {
@@ -22,7 +22,7 @@ export const SessionRenameForm: React.FC<{ sessionId: string; title: string; cla
       console.warn('[session-rename] rename failed', error);
       toast.error('Could not rename the session');
     }
-    onDone();
+    if (formRef.current) onDone();
   };
   const saveRef = React.useRef(save);
   saveRef.current = save;

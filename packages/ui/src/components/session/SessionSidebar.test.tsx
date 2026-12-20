@@ -166,6 +166,20 @@ test.each(['folder', 'threads'] as const)('a session is renamed from its row or 
   expect(sent('renameSession')).toMatchObject([{ sessionId: 'alpha-now', title: 'First' }, { sessionId: 'alpha-old', title: 'Second' }]);
 });
 
+test('a pending rename does not close a new editor on the same row', async () => {
+  await open('threads');
+  const save = pi.hold('renameSession');
+  await page.fire(title('alpha-now'), 'dblclick');
+  await page.type('Rename', 'First edit');
+  await page.fire(page.select('form')[0], 'submit');
+  expect(sent('renameSession')).toMatchObject([{ sessionId: 'alpha-now', title: 'First edit' }]);
+
+  await page.press('Rename', 'Escape');
+  await page.fire(title('alpha-now'), 'dblclick');
+  await act(async () => { await save.release(); });
+  expect(page.has('Rename')).toBe(true);
+});
+
 test('pinned sessions lead every view until they are unpinned', async () => {
   for (const view of ['threads', 'folder', 'timeline'] as const) {
     await open(view);
