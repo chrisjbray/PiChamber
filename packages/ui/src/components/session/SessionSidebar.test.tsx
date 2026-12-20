@@ -141,8 +141,8 @@ test('a session opens from its row, and says so to a drawer', async () => {
   expect(selected).toHaveLength(1);
 });
 
-test('a session is renamed from its row or its menu', async () => {
-  await open('folder');
+test.each(['folder', 'threads'] as const)('a session is renamed from its row or its menu in %s', async (view) => {
+  await open(view);
   await page.fire(title('alpha-now'), 'dblclick');
   await page.type('Rename', 'First');
   await page.press('Rename', 'Enter');
