@@ -172,6 +172,32 @@ describe('Pi runtime route', () => {
     server = undefined;
   });
 
+  it('registers only a mapped workspace and returns its durable session', async () => {
+    const directory = '/workspace';
+    const transcriptDirectory = '/sessions';
+    const ensureProject = vi.fn(async () => 'project-id');
+    const request = vi.fn(async () => ({ sessionId: 'general-id' }));
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, {
+      getPiSessionDaemonRuntime: () => ({ request }),
+      transcriptDirectories: [[directory, transcriptDirectory]],
+      uiSettingsStore: { ensureProject },
+    });
+    server = await listen(app);
+    const register = (path) => fetch(`http://127.0.0.1:${server.address().port}/api/pi/workspaces`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ directory, transcriptDirectory: path, label: 'Demo' }),
+    });
+    expect((await register('/unmapped')).status).toBe(503);
+    expect(ensureProject).not.toHaveBeenCalled();
+    const response = await register(transcriptDirectory);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ directory, projectId: 'project-id', sessionId: 'general-id' });
+    expect(ensureProject).toHaveBeenCalledWith(directory, 'Demo');
+    expect(request).toHaveBeenCalledWith('sessions.ensureGeneral', { cwd: directory, transcriptDirectory });
+  });
+
   it('discards a draft session through its own route', async () => {
     const calls = [];
     const runtime = {
