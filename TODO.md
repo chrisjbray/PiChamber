@@ -1,3 +1,4 @@
 # TODO
 
 - [x] Open the Threads rename editor without waiting for a list refresh; verify both entry points in a browser.
+- [x] Bind each rename to its row. With two disposable sessions, verify that a stale form writes nothing and a delayed save leaves the other editor open.

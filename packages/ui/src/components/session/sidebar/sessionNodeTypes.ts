@@ -24,14 +24,12 @@ export type SessionNodeItemProps = {
   hasSessionSearchQuery: boolean;
   normalizedSessionSearchQuery: string;
   editingId: string | null;
-  setEditingId: (id: string | null) => void;
   editTitle: string;
-  setEditTitle: (value: string) => void;
-  handleSaveEdit: (titleOverride?: string) => void;
-  handleCancelEdit: () => void;
+  handleSaveEdit: (rowId: string, draft: string) => void;
+  handleCancelEdit: (rowId: string) => void;
   toggleParent: (expansionKey: string) => void;
   handleSessionSelect: (sessionId: string, sessionDirectory: string | null) => void;
-  handleSessionDoubleClick: (sessionId: string, sessionTitle: string) => void;
+  handleStartEdit: (sessionId: string, sessionTitle: string) => void;
   togglePinnedSession: (target: SessionPinnedTarget) => void;
   handleShareSession: (session: Session) => void;
   copiedSessionId: string | null;

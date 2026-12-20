@@ -114,14 +114,12 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
     hasSessionSearchQuery,
     normalizedSessionSearchQuery,
     editingId,
-    setEditingId,
     editTitle,
-    setEditTitle,
     handleSaveEdit,
     handleCancelEdit,
     toggleParent,
     handleSessionSelect,
-    handleSessionDoubleClick,
+    handleStartEdit,
     togglePinnedSession,
     handleShareSession,
     copiedSessionId,
@@ -271,7 +269,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
       const target = e.target as HTMLElement | null;
       const withinRenameForm = target?.closest?.(`[data-session-rename-form="${CSS.escape(session.id)}"]`);
       if (formRef.current && !withinRenameForm) {
-        handleSaveEditRef.current(renameDraftRef.current);
+        handleSaveEditRef.current(session.id, renameDraftRef.current);
       }
     };
     document.addEventListener('mousedown', handleDocMouseDown);
@@ -372,8 +370,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
     if (!open && pendingRenameRef.current) {
       const { id, title } = pendingRenameRef.current;
       pendingRenameRef.current = null;
-      setEditingId(id);
-      setEditTitle(title);
+      handleStartEdit(id, title);
     }
   };
 
@@ -538,7 +535,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                   onMouseDown={(event) => event.stopPropagation()}
                   onSubmit={(event) => {
                     event.preventDefault();
-                    handleSaveEdit(renameDraft);
+                    handleSaveEdit(session.id, renameDraft);
                   }}
                 >
                   <input
@@ -550,7 +547,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                     onKeyDown={(event) => {
                       event.stopPropagation();
                       if (event.key === 'Escape') {
-                        handleCancelEdit();
+                        handleCancelEdit(session.id);
                       }
                     }}
                   />
@@ -564,7 +561,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                   </button>
                   <button
                     type="button"
-                    onClick={handleCancelEdit}
+                    onClick={() => handleCancelEdit(session.id)}
                     aria-label={'Cancel renaming session'}
                     title={'Cancel renaming session'}
                     className="shrink-0 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
@@ -579,7 +576,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                   onClick={(event) => handleRowSelect(event)}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    handleSessionDoubleClick(session.id, sessionTitle);
+                    handleStartEdit(session.id, sessionTitle);
                   }}
                   className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1.5 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 text-foreground select-none"
                 >

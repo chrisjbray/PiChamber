@@ -28,6 +28,8 @@ type DeleteSessionSource = {
   skipConfirm?: boolean;
 };
 
+export type SessionRenameTarget = { id: string; title: string };
+
 type Args = {
   mobileVariant: boolean;
   allowReselect: boolean;
@@ -49,10 +51,8 @@ type Args = {
   showDeletionDialog: boolean;
   setDeleteSessionConfirm: DeleteSessionConfirmSetter;
   deleteSessionConfirm: { session: Session; descendantCount: number; descendantIds: string[] } | null;
-  setEditingId: (id: string | null) => void;
-  setEditTitle: (value: string) => void;
-  editingId: string | null;
-  editTitle: string;
+  edit: SessionRenameTarget | null;
+  setEdit: React.Dispatch<React.SetStateAction<SessionRenameTarget | null>>;
 };
 
 export const useSessionActions = (args: Args) => {
@@ -104,24 +104,23 @@ export const useSessionActions = (args: Args) => {
     [args],
   );
 
-  const handleSessionDoubleClick = React.useCallback((sessionId: string, sessionTitle: string) => {
-    args.setEditingId(sessionId);
-    args.setEditTitle(sessionTitle);
+  const handleStartEdit = React.useCallback((id: string, title: string) => {
+    args.setEdit({ id, title });
   }, [args]);
 
-  const handleSaveEdit = React.useCallback(async (titleOverride?: string) => {
-    if (!args.editingId) return;
-    const trimmed = (titleOverride ?? args.editTitle).trim();
-    if (trimmed) {
-      await args.updateSessionTitle(args.editingId, trimmed);
+  const handleSaveEdit = React.useCallback(async (rowId: string, draft: string) => {
+    const edit = args.edit;
+    if (!edit || edit.id !== rowId) return;
+    const title = draft.trim();
+    if (title && title !== edit.title.trim()) {
+      await args.updateSessionTitle(rowId, title);
     }
-    args.setEditingId(null);
-    args.setEditTitle('');
+    // A delayed save must not close a newer edit, even on the same row.
+    args.setEdit((current) => current === edit ? null : current);
   }, [args]);
 
-  const handleCancelEdit = React.useCallback(() => {
-    args.setEditingId(null);
-    args.setEditTitle('');
+  const handleCancelEdit = React.useCallback((rowId: string) => {
+    args.setEdit((current) => current?.id === rowId ? null : current);
   }, [args]);
 
   const copyShareUrl = React.useCallback(async (url: string, sessionId: string): Promise<boolean> => {
@@ -285,7 +284,7 @@ export const useSessionActions = (args: Args) => {
   return {
     copiedSessionId,
     handleSessionSelect,
-    handleSessionDoubleClick,
+    handleStartEdit,
     handleSaveEdit,
     handleCancelEdit,
     handleShareSession,

@@ -152,13 +152,11 @@ export const areSessionNodeItemPropsEqual = (prev: SessionNodeItemProps, next: S
   }
 
   return (
-    prev.setEditingId === next.setEditingId &&
-    prev.setEditTitle === next.setEditTitle &&
     prev.handleSaveEdit === next.handleSaveEdit &&
     prev.handleCancelEdit === next.handleCancelEdit &&
     prev.toggleParent === next.toggleParent &&
     prev.handleSessionSelect === next.handleSessionSelect &&
-    prev.handleSessionDoubleClick === next.handleSessionDoubleClick &&
+    prev.handleStartEdit === next.handleStartEdit &&
     prev.togglePinnedSession === next.togglePinnedSession &&
     prev.handleShareSession === next.handleShareSession &&
     prev.handleCopyShareUrl === next.handleCopyShareUrl &&

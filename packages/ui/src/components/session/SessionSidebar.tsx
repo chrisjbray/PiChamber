@@ -43,7 +43,7 @@ import { ProjectSessionSelectionEffect } from './sidebar/hooks/useProjectSession
 import { useSessionGrouping } from './sidebar/hooks/useSessionGrouping';
 import { canShowQuickArchiveAction } from './sidebar/sessionQuickActions';
 import { useSessionSearchEffects } from './sidebar/hooks/useSessionSearchEffects';
-import { useSessionActions } from './sidebar/hooks/useSessionActions';
+import { useSessionActions, type SessionRenameTarget } from './sidebar/hooks/useSessionActions';
 import { useSidebarPersistence } from './sidebar/hooks/useSidebarPersistence';
 import { useProjectRepoStatus } from './sidebar/hooks/useProjectRepoStatus';
 import { useProjectSessionLists } from './sidebar/hooks/useProjectSessionLists';
@@ -147,8 +147,9 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   const [sessionSearchQuery, setSessionSearchQuery] = React.useState('');
   const sessionSearchContainerRef = React.useRef<HTMLDivElement | null>(null);
   const sessionSearchInputRef = React.useRef<HTMLInputElement | null>(null);
-  const [editingId, setEditingId] = React.useState<string | null>(null);
-  const [editTitle, setEditTitle] = React.useState('');
+  const [edit, setEdit] = React.useState<SessionRenameTarget | null>(null);
+  const editingId = edit?.id ?? null;
+  const editTitle = edit?.title ?? '';
   const [editingProjectDialogId, setEditingProjectDialogId] = React.useState<string | null>(null);
   const [expandedParents, setExpandedParents] = React.useState<Set<string>>(new Set());
   const safeStorage = React.useMemo(() => getDeferredSafeStorage(), []);
@@ -566,7 +567,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   const {
     copiedSessionId,
     handleSessionSelect,
-    handleSessionDoubleClick,
+    handleStartEdit,
     handleSaveEdit,
     handleCancelEdit,
     handleShareSession,
@@ -597,10 +598,8 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     showDeletionDialog,
     setDeleteSessionConfirm,
     deleteSessionConfirm,
-    setEditingId,
-    setEditTitle,
-    editingId,
-    editTitle,
+    edit,
+    setEdit,
   });
 
   const confirmDeleteFolder = React.useCallback(() => {
@@ -643,7 +642,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   );
 
   const stableHandleSessionSelect = useStableRenderCallback(handleSessionSelect);
-  const stableHandleSessionDoubleClick = useStableRenderCallback(handleSessionDoubleClick);
+  const stableHandleStartEdit = useStableRenderCallback(handleStartEdit);
   const stableHandleSaveEdit = useStableRenderCallback(handleSaveEdit);
   const stableHandleCancelEdit = useStableRenderCallback(handleCancelEdit);
   const stableHandleShareSession = useStableRenderCallback(handleShareSession);
@@ -1083,14 +1082,12 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
         hasSessionSearchQuery={hasSessionSearchQuery}
         normalizedSessionSearchQuery={normalizedSessionSearchQuery}
         editingId={editingId}
-        setEditingId={setEditingId}
         editTitle={editTitle}
-        setEditTitle={setEditTitle}
         handleSaveEdit={stableHandleSaveEdit}
         handleCancelEdit={stableHandleCancelEdit}
         toggleParent={toggleParent}
         handleSessionSelect={stableHandleSessionSelect}
-        handleSessionDoubleClick={stableHandleSessionDoubleClick}
+        handleStartEdit={stableHandleStartEdit}
         togglePinnedSession={togglePinnedSession}
         handleShareSession={stableHandleShareSession}
         copiedSessionId={copiedSessionId}
