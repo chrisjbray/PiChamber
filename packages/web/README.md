@@ -68,6 +68,8 @@ Run `pichamber --help` for the current flags.
 
 `--quiet` and `--json` never prompt, and non-interactive shells never prompt either. Supply required values as flags. `--json` emits JSON only; `--quiet` keeps one concise result line.
 
+For Git-based source deployments, build and run each release from a pinned checkout. At startup, the server reads its source checkout's HEAD with Git. `/api/version` includes the full `pichamberCommit` when Git can resolve it; **This server** shows the short hash next to the version. Installs without Git metadata keep the version alone.
+
 ## Security
 
 Servers reachable beyond this machine require a UI password. Pass `--ui-password` (omit the value to generate one) or set `PICHAMBER_UI_PASSWORD`. Prefer `--lan` only on a trusted network.

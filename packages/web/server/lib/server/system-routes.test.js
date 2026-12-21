@@ -5,7 +5,7 @@ import request from 'supertest';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createApiGate } from '../ui-auth/routes.js';
-import { registerSystemRoutes } from './system-routes.js';
+import { registerServerStatusRoutes, registerSystemRoutes } from './system-routes.js';
 
 const createApp = ({ requireAuth = (_req, _res, next) => next(), getDiagnostics } = {}) => {
   const app = express();
@@ -14,6 +14,20 @@ const createApp = ({ requireAuth = (_req, _res, next) => next(), getDiagnostics 
   registerSystemRoutes(app, { publicUrl: null, getDiagnostics });
   return app;
 };
+
+test.each([undefined, '0123456789abcdef0123456789abcdef01234567'])('reports an optional source commit on /api/version (%s)', async (pichamberCommit) => {
+  const app = express();
+  registerServerStatusRoutes(app, {
+    origin: { pichamberVersion: '1.1.4' }, pichamberCommit,
+    getServerId: async () => undefined, requireApiAuth: (_req, _res, next) => next(),
+  });
+  const response = await request(app).get('/api/version');
+  expect(response.status).toBe(200);
+  expect(response.body.pichamberVersion).toBe('1.1.4');
+  expect(response.body.pichamberCommit).toBe(pichamberCommit);
+  expect(Object.hasOwn(response.body, 'pichamberCommit')).toBe(Boolean(pichamberCommit));
+  expect((await request(app).get('/health')).body).not.toHaveProperty('pichamberCommit');
+});
 
 describe('GET /api/system/diagnostics', () => {
   test('requires auth via the /api gate', async () => {

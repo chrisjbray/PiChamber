@@ -36,7 +36,7 @@ const allocateLoopbackPort = () => new Promise((resolve, reject) => {
  * and 'host' otherwise; `serverDistribution` is the Linux distribution id or
  * undefined.
  */
-export const registerServerStatusRoutes = (app, { origin, apiOnly, serverStartedAt, getServerPort, getServerId, gracefulShutdown, requireApiAuth }) => {
+export const registerServerStatusRoutes = (app, { origin, pichamberCommit, apiOnly, serverStartedAt, getServerPort, getServerId, gracefulShutdown, requireApiAuth }) => {
   // The server's identity is a hash of its public signing key, not a secret. A
   // client checks with it that an address it learned belongs to the server it
   // knows, before it sends its bearer token there. A failure to read it never
@@ -52,7 +52,7 @@ export const registerServerStatusRoutes = (app, { origin, apiOnly, serverStarted
   });
 
   app.get('/api/version', async (_req, res) => {
-    res.json({ status: 'ok', ...await identity(), startedAt: serverStartedAt });
+    res.json({ status: 'ok', ...await identity(), ...(pichamberCommit ? { pichamberCommit } : {}), startedAt: serverStartedAt });
   });
 
   app.get('/api/system/info', (_req, res) => {

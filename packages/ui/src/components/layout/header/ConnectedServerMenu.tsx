@@ -18,7 +18,7 @@ interface ConnectedServerMenuProps {
 /** In a browser: which server this page came from. It cannot switch to another one, so this only informs. */
 export const ConnectedServerMenu: React.FC<ConnectedServerMenuProps> = ({ open, onOpenChange }) => {
   const endpoint = React.useSyncExternalStore(subscribeRuntimeEndpointChanged, getRuntimeEndpointGeneration);
-  const [server, setServer] = React.useState<(ServerPlatformMetadata & { pichamberVersion?: unknown }) | null>(null);
+  const [server, setServer] = React.useState<(ServerPlatformMetadata & { pichamberVersion?: unknown; pichamberCommit?: unknown }) | null>(null);
 
   // Read again when the menu opens: the server may have been updated since.
   React.useEffect(() => {
@@ -31,6 +31,7 @@ export const ConnectedServerMenu: React.FC<ConnectedServerMenuProps> = ({ open, 
   }, [endpoint, open]);
 
   const platform = describeServerPlatform(server);
+  const commit = typeof server?.pichamberCommit === 'string' ? server.pichamberCommit : undefined;
   const address = window.location.origin;
   const platformStyle = platform.color ? { color: platform.color } : undefined;
 
@@ -58,7 +59,9 @@ export const ConnectedServerMenu: React.FC<ConnectedServerMenuProps> = ({ open, 
             <div className="truncate typography-ui-label font-medium text-foreground">{platform.name}</div>
           </div>
           {typeof server?.pichamberVersion === 'string' ? (
-            <div className="shrink-0 typography-micro text-muted-foreground">{`v${server.pichamberVersion}`}</div>
+            <div className="shrink-0 typography-micro text-muted-foreground" title={commit}>
+              {`v${server.pichamberVersion}${commit ? ` (${commit.slice(0, 9)})` : ''}`}
+            </div>
           ) : null}
         </div>
         <div className="mt-3 flex min-w-0 items-center gap-3 border-t border-[var(--interactive-border)] pt-3 typography-micro">

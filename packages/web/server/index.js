@@ -32,6 +32,7 @@ import { registerWallpaperRoutes } from './lib/wallpaper/routes.js';
 import { createWallpaperImageStore } from './lib/wallpaper/store.js';
 import { createMarketplaceService } from './lib/marketplace/service.js';
 import { createDockerInitialLocalSettings, createPiUiSettingsStore } from './lib/pi/ui-settings-store.js';
+import { readServerSourceCommit } from './lib/server/source-commit.js';
 import { detectLinuxDistribution } from './lib/server/linux-distribution.js';
 import { createPiNotificationWatcher } from './lib/notifications/pi-notification-watcher.js';
 import { registerWorkspaceIntegrations } from './lib/workspace/host.js';
@@ -280,6 +281,7 @@ export async function startWebUiServer(options = {}) {
 
   const requireApiAuth = createApiGate({ tunnelAuthController, uiAuthController });
   registerServerStatusRoutes(app, {
+    pichamberCommit: readServerSourceCommit(__dirname),
     origin: {
       pichamberVersion: PICHAMBER_VERSION,
       runtime: process.env.PICHAMBER_RUNTIME || 'web',
