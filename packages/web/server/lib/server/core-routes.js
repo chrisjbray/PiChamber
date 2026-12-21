@@ -63,6 +63,7 @@ export const registerServerStatusRoutes = (app, dependencies) => {
     express,
     process,
     pichamberVersion,
+    pichamberCommit,
     runtimeName,
     // Server origin metadata, reported verbatim on /health and /api/version
     // so clients can adapt without probing. deploymentKind is 'docker' for
@@ -268,6 +269,7 @@ export const registerServerStatusRoutes = (app, dependencies) => {
     res.json({
       status: 'ok',
       pichamberVersion,
+      ...(pichamberCommit ? { pichamberCommit } : {}),
       runtime: runtimeName,
       deploymentKind,
       serverPlatform,

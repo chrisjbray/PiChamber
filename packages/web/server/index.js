@@ -31,6 +31,7 @@ import { createWallpaperImageStore } from './lib/wallpaper/store.js';
 import { createMarketplaceService } from './lib/marketplace/service.js';
 import { createDockerInitialLocalSettings, createPiUiSettingsStore } from './lib/pi/ui-settings-store.js';
 import { detectLinuxDistribution } from './lib/server/linux-distribution.js';
+import { readServerSourceCommit } from './lib/server/source-commit.js';
 import { createPiNotificationWatcher } from './lib/notifications/pi-notification-watcher.js';
 import { registerWorkspaceIntegrations } from './lib/workspace/host.js';
 import { createPiSessionDaemonSupervisor } from './lib/pi/session-daemon/supervisor.js';
@@ -287,6 +288,7 @@ export async function startWebUiServer(options = {}) {
     express,
     process,
     pichamberVersion: PICHAMBER_VERSION,
+    pichamberCommit: readServerSourceCommit(__dirname),
     runtimeName: process.env.PICHAMBER_RUNTIME || 'web',
     deploymentKind: process.env.PICHAMBER_DEPLOYMENT_KIND === 'docker' ? 'docker' : 'host',
     serverPlatform: process.platform,

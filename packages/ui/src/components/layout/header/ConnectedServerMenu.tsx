@@ -18,6 +18,7 @@ import { displayServerPlatform } from './serverPlatformLabel';
 
 type ServerVersionInfo = ServerPlatformMetadata & {
   pichamberVersion?: unknown;
+  pichamberCommit?: unknown;
 };
 
 type ConnectedServerMenuProps = {
@@ -48,6 +49,7 @@ export function ConnectedServerMenu({ open, onOpenChange }: ConnectedServerMenuP
   const icon = serverPlatformIcon(metadata);
   const platform = displayServerPlatform(metadata);
   const version = typeof metadata?.pichamberVersion === 'string' ? metadata.pichamberVersion : null;
+  const commit = typeof metadata?.pichamberCommit === 'string' ? metadata.pichamberCommit : null;
   const address = typeof window !== 'undefined' ? window.location.origin : '';
 
   return (
@@ -87,7 +89,11 @@ export function ConnectedServerMenu({ open, onOpenChange }: ConnectedServerMenuP
             />
             <div className="truncate typography-ui-label font-medium text-foreground">{platform}</div>
           </div>
-          {version ? <div className="shrink-0 typography-micro text-muted-foreground">{`v${version}`}</div> : null}
+          {version ? (
+            <div className="shrink-0 typography-micro text-muted-foreground" title={commit ?? undefined}>
+              {`v${version}${commit ? ` (${commit.slice(0, 9)})` : ''}`}
+            </div>
+          ) : null}
         </div>
         <div className="mt-3 border-t border-[var(--interactive-border)] pt-3 typography-micro">
           <div className="flex min-w-0 items-center gap-3">
